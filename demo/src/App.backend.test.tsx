@@ -127,6 +127,19 @@ describe('Accounts (Netlify Identity)', () => {
     expect(screen.queryByRole('region', { name: 'My trips' })).not.toBeInTheDocument()
   })
 
+  it('signs in right after creating an account when autoconfirm is on', async () => {
+    installFakeApi({ user: () => (identityMock.hasSession() ? { id: 'u-2' } : null) })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to save trips' }))
+    fireEvent.click(screen.getByRole('button', { name: /Create an account/ }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'fresh@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-enough-pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('fresh@example.com')).toBeInTheDocument()
+    expect(identityMock.hasSession()).toBe(true)
+    expect(await screen.findByText(/No saved trips yet/)).toBeInTheDocument()
+  })
+
   it('creates an account that needs email confirmation', async () => {
     identityMock.setAutoconfirm(false)
     render(<App />)

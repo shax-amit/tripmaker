@@ -59,11 +59,12 @@ export function useAuth() {
   /** Returns true when the account is active now, false when it waits for email confirmation. */
   const signUp = useCallback(async (email: string, password: string) => {
     const u = await signup(email, password)
-    if (u.confirmedAt) {
-      setUser(toSession(u))
-      return true
-    }
-    return false
+    if (!u.confirmedAt) return false
+    // With autoconfirm on, signup() reports the user as confirmed but does not store a session
+    // (no nf_jwt cookie), so the API would answer 401. Log in to create the session.
+    const session = await login(email, password)
+    setUser(toSession(session))
+    return true
   }, [])
 
   const signOut = useCallback(async () => {
