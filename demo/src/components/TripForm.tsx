@@ -1,0 +1,223 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { DESTINATIONS, ORIGINS } from '../lib/data'
+import type { ActivityCategory, BudgetStyle, FlightClass, PacePreference, TravelerProfile, UserPreferences } from '../lib/types'
+import { labelCategory, validatePreferences } from '../lib/validation'
+import type { FieldErrors } from '../lib/validation'
+
+const CATEGORIES: ActivityCategory[] = ['MUSEUM', 'HISTORICAL', 'NATURE', 'FOOD_DRINK', 'NIGHTLIFE', 'SHOPPING', 'ADVENTURE', 'BEACH']
+const STYLES: { value: BudgetStyle; label: string }[] = [
+  { value: 'BACKPACKER', label: 'Backpacker' },
+  { value: 'MID_RANGE', label: 'Mid-range' },
+  { value: 'LUXURY', label: 'Luxury' },
+  { value: 'ULTRA_LUXURY', label: 'Ultra' },
+]
+const PACES: { value: PacePreference; label: string }[] = [
+  { value: 'RELAXED', label: 'Relaxed' },
+  { value: 'MODERATE', label: 'Moderate' },
+  { value: 'PACKED', label: 'Packed' },
+]
+const PROFILES: { value: TravelerProfile; label: string }[] = [
+  { value: 'SOLO', label: 'Solo' },
+  { value: 'COUPLE', label: 'Couple' },
+  { value: 'FRIENDS_GROUP', label: 'Friends' },
+  { value: 'FAMILY_WITH_KIDS', label: 'Family with kids' },
+  { value: 'SENIOR', label: 'Seniors' },
+]
+const CABINS: { value: FlightClass; label: string }[] = [
+  { value: 'ECONOMY', label: 'Economy' },
+  { value: 'PREMIUM_ECONOMY', label: 'Premium economy' },
+  { value: 'BUSINESS', label: 'Business' },
+  { value: 'FIRST', label: 'First' },
+]
+
+interface Props {
+  value: UserPreferences
+  onChange: (p: UserPreferences) => void
+  onSubmit: (p: UserPreferences) => void
+  busy: boolean
+}
+
+export function TripForm({ value, onChange, onSubmit, busy }: Props) {
+  const [errors, setErrors] = useState<FieldErrors>({})
+  const [mustVisitText, setMustVisitText] = useState(value.mustVisit.join(', '))
+  const [lastMustVisit, setLastMustVisit] = useState(value.mustVisit)
+  if (value.mustVisit !== lastMustVisit) {
+    // a preset replaced the preferences; keep the text box in sync
+    setLastMustVisit(value.mustVisit)
+    setMustVisitText(value.mustVisit.join(', '))
+  }
+
+  const set = <K extends keyof UserPreferences>(key: K, v: UserPreferences[K]) => onChange({ ...value, [key]: v })
+  const toggle = (key: 'interests' | 'avoidActivities', c: ActivityCategory) =>
+    set(key, value[key].includes(c) ? value[key].filter((x) => x !== c) : [...value[key], c])
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const mustVisit = mustVisitText.split(',').map((s) => s.trim()).filter(Boolean)
+    const prefs = { ...value, mustVisit }
+    setLastMustVisit(mustVisit)
+    onChange(prefs)
+    const errs = validatePreferences(prefs)
+    setErrors(errs)
+    if (Object.keys(errs).length === 0) onSubmit(prefs)
+  }
+
+  const err = (k: keyof UserPreferences) =>
+    errors[k] ? (
+      <p className="field-error" id={`${k}-error`} role="alert">
+        {errors[k]}
+      </p>
+    ) : null
+  const described = (k: keyof UserPreferences) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `${k}-error` } : {})
+
+  return (
+    <form className="trip-form" onSubmit={submit} noValidate>
+      <h2 className="form-title">Your trip</h2>
+
+      <div className="row-2">
+        <label className="field">
+          <span>From</span>
+          <select value={value.originCode} onChange={(e) => set('originCode', e.target.value)} {...described('originCode')}>
+            {ORIGINS.map((o) => (
+              <option key={o.code} value={o.code}>
+                {o.city} ({o.code})
+              </option>
+            ))}
+          </select>
+          {err('originCode')}
+        </label>
+        <label className="field">
+          <span>To</span>
+          <select value={value.destinationCode} onChange={(e) => set('destinationCode', e.target.value)} {...described('destinationCode')}>
+            {DESTINATIONS.map((d) => (
+              <option key={d.code} value={d.code}>
+                {d.city}
+              </option>
+            ))}
+          </select>
+          {err('destinationCode')}
+        </label>
+      </div>
+
+      <div className="row-2">
+        <label className="field">
+          <span>Depart</span>
+          <input type="date" value={value.departureDate} onChange={(e) => set('departureDate', e.target.value)} {...described('departureDate')} />
+          {err('departureDate')}
+        </label>
+        <label className="field">
+          <span>Return</span>
+          <input type="date" value={value.returnDate} onChange={(e) => set('returnDate', e.target.value)} {...described('returnDate')} />
+          {err('returnDate')}
+        </label>
+      </div>
+
+      <div className="row-2">
+        <label className="field">
+          <span>Travelers</span>
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={Number.isNaN(value.numTravelers) ? '' : value.numTravelers}
+            onChange={(e) => set('numTravelers', e.target.valueAsNumber)}
+            {...described('numTravelers')}
+          />
+          {err('numTravelers')}
+        </label>
+        <label className="field">
+          <span>Budget (USD, total)</span>
+          <input
+            type="number"
+            min={1}
+            step={100}
+            value={Number.isNaN(value.budgetCeilingUsd) ? '' : value.budgetCeilingUsd}
+            onChange={(e) => set('budgetCeilingUsd', e.target.valueAsNumber)}
+            {...described('budgetCeilingUsd')}
+          />
+          {err('budgetCeilingUsd')}
+        </label>
+      </div>
+
+      <div className="row-2">
+        <label className="field">
+          <span>Who’s going</span>
+          <select value={value.travelerProfile} onChange={(e) => set('travelerProfile', e.target.value as TravelerProfile)}>
+            {PROFILES.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Cabin</span>
+          <select value={value.flightClass} onChange={(e) => set('flightClass', e.target.value as FlightClass)}>
+            {CABINS.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <fieldset className="field">
+        <legend>Budget style</legend>
+        <div className="segmented">
+          {STYLES.map((s) => (
+            <label key={s.value} className={value.budgetStyle === s.value ? 'on' : ''}>
+              <input type="radio" name="style" checked={value.budgetStyle === s.value} onChange={() => set('budgetStyle', s.value)} />
+              {s.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>Pace</legend>
+        <div className="segmented">
+          {PACES.map((s) => (
+            <label key={s.value} className={value.pacePreference === s.value ? 'on' : ''}>
+              <input type="radio" name="pace" checked={value.pacePreference === s.value} onChange={() => set('pacePreference', s.value)} />
+              {s.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>Interested in</legend>
+        <div className="chips">
+          {CATEGORIES.map((c) => (
+            <button type="button" key={c} aria-pressed={value.interests.includes(c)} onClick={() => toggle('interests', c)}>
+              {labelCategory(c)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>Skip</legend>
+        <div className="chips chips-avoid">
+          {CATEGORIES.map((c) => (
+            <button type="button" key={c} aria-pressed={value.avoidActivities.includes(c)} onClick={() => toggle('avoidActivities', c)}>
+              {labelCategory(c)}
+            </button>
+          ))}
+        </div>
+        {err('avoidActivities')}
+      </fieldset>
+
+      <label className="field">
+        <span>Must see (comma separated)</span>
+        <input type="text" value={mustVisitText} placeholder="Sagrada Família, Park Güell" onChange={(e) => setMustVisitText(e.target.value)} />
+      </label>
+
+      <button className="primary" type="submit" disabled={busy}>
+        {busy ? 'Planning…' : 'Plan my trip'}
+      </button>
+    </form>
+  )
+}

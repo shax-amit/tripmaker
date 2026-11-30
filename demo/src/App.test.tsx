@@ -1,0 +1,82 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => vi.useRealTimers())
+
+describe('App (client-side demo)', () => {
+  it('shows the intro and examples before planning', () => {
+    render(<App />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Four agents/)
+    expect(screen.getAllByRole('button', { name: /Couple in Barcelona/ })).toHaveLength(1)
+  })
+
+  it('animates the agents, then shows the plan; skip jumps to the end', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /Couple in Barcelona/ }))
+    expect(screen.getByRole('heading', { name: 'Agents at work' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Flights' })).not.toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(900))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the plan' }))
+
+    expect(screen.getByRole('heading', { name: 'Flights' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Day by day' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Budget check' })).toBeInTheDocument()
+    expect(screen.getAllByText('Must see').length).toBeGreaterThan(0)
+  })
+
+  it('finishes on its own when left running', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /Family in Rome/ }))
+    for (let i = 0; i < 40; i++) act(() => vi.advanceTimersByTime(500))
+    expect(screen.getByRole('heading', { name: /Conflicts the agents resolved/ })).toBeInTheDocument()
+    expect(screen.getByText(/Nightlife is not suitable/)).toBeInTheDocument()
+  })
+
+  it('shows replanning and an over-budget warning for an impossible budget', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /Luxury on a tight budget/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the plan' }))
+    expect(screen.getByText(/Replanned \d times/)).toBeInTheDocument()
+    const article = screen.getByRole('article')
+    expect(within(article).getAllByText(/Budget/).length).toBeGreaterThan(0)
+    expect(within(article).getByText('Eiffel Tower summit')).toBeInTheDocument()
+  })
+
+  it('validates the form before planning (FR-001)', () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Budget (USD, total)'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'BCN' } })
+    fireEvent.change(screen.getByLabelText('Depart'), { target: { value: '2000-01-01' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    expect(screen.getByText('Budget must be more than $0.')).toBeInTheDocument()
+    expect(screen.getByText(/at least 3 days from today/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Agents at work' })).not.toBeInTheDocument()
+  })
+
+  it('plans from the form after fixing input, honouring chips and must-see text', () => {
+    render(<App />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Beach' })[1]) // "Skip" group
+    fireEvent.change(screen.getByLabelText('Must see (comma separated)'), { target: { value: 'Casa Batlló, Atlantis' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the plan' }))
+    expect(screen.getByText(/Not in the plan: Atlantis/)).toBeInTheDocument()
+    expect(screen.queryByText('Barceloneta beach')).not.toBeInTheDocument()
+  })
+
+  it('switches budget style, pace and interests', () => {
+    render(<App />)
+    fireEvent.click(screen.getByLabelText('Backpacker'))
+    fireEvent.click(screen.getByLabelText('Packed'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nightlife' })[0])
+    fireEvent.change(screen.getByLabelText('Travelers'), { target: { value: '3' } })
+    fireEvent.change(screen.getByLabelText('Cabin'), { target: { value: 'BUSINESS' } })
+    fireEvent.change(screen.getByLabelText('Who’s going'), { target: { value: 'FRIENDS_GROUP' } })
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: 'JFK' } })
+    fireEvent.change(screen.getByLabelText('Return'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    expect(screen.getByText('Enter a return date.')).toBeInTheDocument()
+  })
+})
