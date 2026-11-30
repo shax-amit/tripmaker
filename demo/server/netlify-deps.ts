@@ -3,9 +3,9 @@
 
 import { getStore } from '@netlify/blobs'
 import { getDatabase } from '@netlify/database'
-import { getUser } from '@netlify/identity'
 import type { FinalTripPlan, UserPreferences } from '../src/lib/types'
-import type { AuthUser, Deps, PhotoStore, TripRecord, TripRepo, TripStatus } from './types'
+import { platformClaims, resolveUser } from './identity'
+import type { Deps, PhotoStore, TripRecord, TripRepo, TripStatus } from './types'
 
 interface TripRow {
   id: string
@@ -37,9 +37,56 @@ function fromRow(r: TripRow): TripRecord {
   }
 }
 
+type Sql = ReturnType<typeof getDatabase>['sql']
+
+// Same schema as netlify/database/migrations/20261130120000_create_trips.sql.
+// Netlify loaded that migration but did not apply it (the deployed database had no tables),
+// so the app also creates the table itself, once per function instance. IF NOT EXISTS makes
+// both paths safe to run together.
+let schemaReady: Promise<void> | null = null
+
+export function ensureSchema(sql: Sql): Promise<void> {
+  schemaReady ??= (async () => {
+    await sql`
+      CREATE TABLE IF NOT EXISTS trips (
+        id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id      text        NOT NULL,
+        title        text        NOT NULL,
+        status       text        NOT NULL DEFAULT 'queued'
+                     CHECK (status IN ('queued', 'planning', 'done', 'failed')),
+        preferences  jsonb       NOT NULL,
+        plan         jsonb,
+        error        text,
+        photo_key    text,
+        created_at   timestamptz NOT NULL DEFAULT now(),
+        updated_at   timestamptz NOT NULL DEFAULT now()
+      )
+    `
+    await sql`CREATE INDEX IF NOT EXISTS trips_user_created_idx ON trips (user_id, created_at DESC)`
+  })().catch((e) => {
+    schemaReady = null // retry on the next request
+    throw e
+  })
+  return schemaReady
+}
+
 export function createTripRepo(): TripRepo {
   const { sql } = getDatabase()
   const one = async (q: PromiseLike<unknown>) => ((await q) as TripRow[])[0] ?? null
+  const repo = createTripRepoWith(sql, one)
+  // Every method waits for the table to exist first.
+  return Object.fromEntries(
+    Object.entries(repo).map(([name, fn]) => [
+      name,
+      async (...args: unknown[]) => {
+        await ensureSchema(sql)
+        return (fn as (...a: unknown[]) => Promise<unknown>)(...args)
+      },
+    ]),
+  ) as unknown as TripRepo
+}
+
+function createTripRepoWith(sql: Sql, one: (q: PromiseLike<unknown>) => Promise<TripRow | null>): TripRepo {
 
   return {
     async list(userId) {
@@ -113,10 +160,6 @@ export function createPhotoStore(): PhotoStore {
   }
 }
 
-export async function currentUser(): Promise<AuthUser | null> {
-  const user = await getUser()
-  return user ? { id: user.id, email: user.email } : null
-}
 
 /** Starts the background planner for a trip. The background function answers 202 immediately. */
 export function backgroundEnqueuer(req: Request) {
@@ -132,9 +175,31 @@ export function backgroundEnqueuer(req: Request) {
 
 export function productionDeps(req: Request): Deps {
   return {
-    getUser: currentUser,
+    getUser: () => resolveUser(req, { verifiedClaims: platformClaims() }),
     repo: createTripRepo(),
     photos: createPhotoStore(),
     enqueuePlan: backgroundEnqueuer(req),
   }
+}
+
+/** Logs an unexpected error and answers 500 with a short reason the UI can show. */
+export function serverError(e: unknown): Response {
+  console.error(e)
+  const reason = errorReason(e)
+  return Response.json(
+    { error: 'The server could not finish this request.', details: { reason: reason.slice(0, 200) } },
+    { status: 500, headers: { 'Cache-Control': 'no-store' } },
+  )
+}
+
+/**
+ * Short, safe description of an error. Database errors are wrapped by the query library
+ * (message = SQL + parameters), so report the underlying cause instead of leaking parameters.
+ */
+export function errorReason(e: unknown): string {
+  if (!(e instanceof Error)) return 'Unknown error'
+  const cause = e.cause
+  if (cause instanceof Error) return `${cause.name}: ${cause.message}`
+  if (cause && typeof cause === 'object' && 'message' in cause) return String((cause as { message: unknown }).message)
+  return `${e.name}: ${e.message.split('\n')[0]}`
 }

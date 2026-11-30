@@ -37,8 +37,19 @@ export class ApiError extends Error {
   }
 }
 
+/** The Identity access token, stored by @netlify/identity in the nf_jwt cookie (kept fresh by the library). */
+export function identityToken(): string | null {
+  if (typeof document === 'undefined') return null
+  const match = /(?:^|;\s*)nf_jwt=([^;]+)/.exec(document.cookie)
+  return match ? decodeURIComponent(match[1]) : null
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: 'same-origin', ...init })
+  // Send the token explicitly: Netlify verifies a Bearer token before the function runs.
+  const token = identityToken()
+  const headers = new Headers(init?.headers)
+  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`)
+  const res = await fetch(path, { credentials: 'same-origin', ...init, headers })
   if (res.status === 204) return undefined as T
   let body: unknown = null
   try {
