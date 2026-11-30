@@ -3,9 +3,9 @@
 
 import { getStore } from '@netlify/blobs'
 import { getDatabase } from '@netlify/database'
-import { getUser } from '@netlify/identity'
 import type { FinalTripPlan, UserPreferences } from '../src/lib/types'
-import type { AuthUser, Deps, PhotoStore, TripRecord, TripRepo, TripStatus } from './types'
+import { platformClaims, resolveUser } from './identity'
+import type { Deps, PhotoStore, TripRecord, TripRepo, TripStatus } from './types'
 
 interface TripRow {
   id: string
@@ -113,10 +113,6 @@ export function createPhotoStore(): PhotoStore {
   }
 }
 
-export async function currentUser(): Promise<AuthUser | null> {
-  const user = await getUser()
-  return user ? { id: user.id, email: user.email } : null
-}
 
 /** Starts the background planner for a trip. The background function answers 202 immediately. */
 export function backgroundEnqueuer(req: Request) {
@@ -132,7 +128,7 @@ export function backgroundEnqueuer(req: Request) {
 
 export function productionDeps(req: Request): Deps {
   return {
-    getUser: currentUser,
+    getUser: () => resolveUser(req, { verifiedClaims: platformClaims() }),
     repo: createTripRepo(),
     photos: createPhotoStore(),
     enqueuePlan: backgroundEnqueuer(req),
