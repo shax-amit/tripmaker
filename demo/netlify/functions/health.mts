@@ -3,8 +3,9 @@
 import { getStore } from '@netlify/blobs'
 import type { Config } from '@netlify/functions'
 import { getDatabase } from '@netlify/database'
+import { errorReason } from '../../server/netlify-deps'
 
-const reason = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).slice(0, 300)
+const reason = (e: unknown) => errorReason(e).slice(0, 300)
 
 async function check(fn: () => Promise<string>): Promise<string> {
   try {
@@ -16,10 +17,23 @@ async function check(fn: () => Promise<string>): Promise<string> {
 
 export default async (req: Request) => {
   const result = {
-    database: await check(async () => {
+    databaseConnection: await check(async () => {
       const { sql, driver } = getDatabase()
+      await sql`SELECT 1`
+      return `ok (${driver} driver)`
+    }),
+    databaseTables: await check(async () => {
+      const { sql } = getDatabase()
+      const rows = (await sql`
+        SELECT table_schema || '.' || table_name AS name FROM information_schema.tables
+        WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1
+      `) as { name: string }[]
+      return `ok: ${rows.map((r) => r.name).join(', ') || '(no tables)'}`
+    }),
+    database: await check(async () => {
+      const { sql } = getDatabase()
       const rows = (await sql`SELECT count(*)::int AS trips FROM trips`) as { trips: number }[]
-      return `ok (${driver} driver, ${rows[0]?.trips ?? 0} trips)`
+      return `ok (${rows[0]?.trips ?? 0} trips)`
     }),
     blobs: await check(async () => {
       await getStore({ name: 'trip-photos', consistency: 'strong' }).get('__health__')

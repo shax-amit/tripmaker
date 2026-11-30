@@ -138,9 +138,21 @@ export function productionDeps(req: Request): Deps {
 /** Logs an unexpected error and answers 500 with a short reason the UI can show. */
 export function serverError(e: unknown): Response {
   console.error(e)
-  const reason = e instanceof Error ? `${e.name}: ${e.message}` : 'Unknown error'
+  const reason = errorReason(e)
   return Response.json(
     { error: 'The server could not finish this request.', details: { reason: reason.slice(0, 200) } },
     { status: 500, headers: { 'Cache-Control': 'no-store' } },
   )
+}
+
+/**
+ * Short, safe description of an error. Database errors are wrapped by the query library
+ * (message = SQL + parameters), so report the underlying cause instead of leaking parameters.
+ */
+export function errorReason(e: unknown): string {
+  if (!(e instanceof Error)) return 'Unknown error'
+  const cause = e.cause
+  if (cause instanceof Error) return `${cause.name}: ${cause.message}`
+  if (cause && typeof cause === 'object' && 'message' in cause) return String((cause as { message: unknown }).message)
+  return `${e.name}: ${e.message.split('\n')[0]}`
 }
