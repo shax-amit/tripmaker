@@ -134,3 +134,13 @@ export function productionDeps(req: Request): Deps {
     enqueuePlan: backgroundEnqueuer(req),
   }
 }
+
+/** Logs an unexpected error and answers 500 with a short reason the UI can show. */
+export function serverError(e: unknown): Response {
+  console.error(e)
+  const reason = e instanceof Error ? `${e.name}: ${e.message}` : 'Unknown error'
+  return Response.json(
+    { error: 'The server could not finish this request.', details: { reason: reason.slice(0, 200) } },
+    { status: 500, headers: { 'Cache-Control': 'no-store' } },
+  )
+}
