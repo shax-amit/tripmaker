@@ -25,11 +25,16 @@ export function useAuth() {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  // Bumped on every auth change, so data that depends on the session reloads even when the
+  // user id stays the same (signup() emits 'login' before a session exists; login() follows).
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     const unsubscribe = onAuthChange((_event, u) => {
-      if (!cancelled) setUser(toSession(u))
+      if (cancelled) return
+      setUser(toSession(u))
+      setVersion((v) => v + 1)
     })
     ;(async () => {
       try {
@@ -54,6 +59,7 @@ export function useAuth() {
   const signIn = useCallback(async (email: string, password: string) => {
     const u = await login(email, password)
     setUser(toSession(u))
+    setVersion((v) => v + 1)
   }, [])
 
   /** Returns true when the account is active now, false when it waits for email confirmation. */
@@ -64,6 +70,7 @@ export function useAuth() {
     // (no nf_jwt cookie), so the API would answer 401. Log in to create the session.
     const session = await login(email, password)
     setUser(toSession(session))
+    setVersion((v) => v + 1)
     return true
   }, [])
 
@@ -75,5 +82,5 @@ export function useAuth() {
     }
   }, [])
 
-  return { user, ready, notice, clearNotice: () => setNotice(null), signIn, signUp, signOut }
+  return { user, ready, version, notice, clearNotice: () => setNotice(null), signIn, signUp, signOut }
 }

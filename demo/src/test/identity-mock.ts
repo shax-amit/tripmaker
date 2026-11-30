@@ -16,7 +16,7 @@ const state: {
   accounts: new Map(),
 }
 
-const emit = (event: string) => state.listeners.forEach((l) => l(event, state.user))
+const emit = (event: string, user: User | null = state.user) => state.listeners.forEach((l) => l(event, user))
 
 export const identityMock = {
   reset() {
@@ -52,7 +52,7 @@ export const onAuthChange = (l: Listener) => {
 export const login = async (email: string, password: string) => {
   const known = state.accounts.get(email)
   if (password !== 'correct-horse' && password !== known) throw Object.assign(new Error('invalid_grant'), { status: 400 })
-  state.user = { id: 'u-1', email, confirmedAt: '2026-01-01' }
+  state.user = { id: known ? 'u-2' : 'u-1', email, confirmedAt: '2026-01-01' }
   emit('login')
   return state.user
 }
@@ -60,7 +60,10 @@ export const login = async (email: string, password: string) => {
 export const signup = async (email: string, password: string) => {
   if (email === 'taken@example.com') throw Object.assign(new Error('A user with this email address has already been registered'), { status: 422 })
   state.accounts.set(email, password)
-  return { id: 'u-2', email, confirmedAt: state.autoconfirm ? '2026-01-01' : undefined }
+  const user = { id: 'u-2', email, confirmedAt: state.autoconfirm ? '2026-01-01' : undefined }
+  // The real library emits 'login' here although no session (cookie) exists yet.
+  if (state.autoconfirm) emit('login', user)
+  return user
 }
 export const logout = async () => {
   state.user = null

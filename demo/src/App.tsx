@@ -71,7 +71,7 @@ export default function App() {
     // Loading data from the API is the external sync this effect exists for.
     // oxlint-disable-next-line react/set-state-in-effect
     if (userId) void refreshTrips()
-  }, [userId, refreshTrips])
+  }, [userId, auth.version, refreshTrips])
 
   const show = (result: FinalTripPlan, animate: boolean) => {
     setPlan(result)
