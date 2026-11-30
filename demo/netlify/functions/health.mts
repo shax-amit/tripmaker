@@ -3,7 +3,7 @@
 import { getStore } from '@netlify/blobs'
 import type { Config } from '@netlify/functions'
 import { getDatabase } from '@netlify/database'
-import { errorReason } from '../../server/netlify-deps'
+import { ensureSchema, errorReason } from '../../server/netlify-deps'
 
 const reason = (e: unknown) => errorReason(e).slice(0, 300)
 
@@ -19,8 +19,8 @@ export default async (req: Request) => {
   const result = {
     databaseConnection: await check(async () => {
       const { sql, driver } = getDatabase()
-      await sql`SELECT 1`
-      return `ok (${driver} driver)`
+      const rows = (await sql`SELECT current_user AS u, current_schema() AS s`) as { u: string; s: string }[]
+      return `ok (${driver} driver, user ${rows[0]?.u}, schema ${rows[0]?.s})`
     }),
     databaseTables: await check(async () => {
       const { sql } = getDatabase()
@@ -32,6 +32,7 @@ export default async (req: Request) => {
     }),
     database: await check(async () => {
       const { sql } = getDatabase()
+      await ensureSchema(sql)
       const rows = (await sql`SELECT count(*)::int AS trips FROM trips`) as { trips: number }[]
       return `ok (${rows[0]?.trips ?? 0} trips)`
     }),
