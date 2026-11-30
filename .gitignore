@@ -33,3 +33,6 @@ dist/
 demo/node_modules/
 demo/dist/
 demo/coverage/
+
+# Netlify CLI local state
+.netlify/

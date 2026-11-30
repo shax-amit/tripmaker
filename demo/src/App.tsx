@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AgentBoard } from './components/AgentBoard'
+import { AuthPanel } from './components/AuthPanel'
+import { MyTrips } from './components/MyTrips'
 import { Results } from './components/Results'
 import { TripForm } from './components/TripForm'
+import { TripPhoto } from './components/TripPhoto'
+import { ApiError, api, waitForPlan } from './lib/api'
+import type { Trip, TripSummary } from './lib/api'
+import { useAuth } from './lib/auth'
 import { planTrip } from './lib/planner'
 import type { FinalTripPlan, UserPreferences } from './lib/types'
 import { PRESETS } from './presets'
@@ -11,16 +17,28 @@ const STEP_MS = 420
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+function describeError(e: unknown): string {
+  if (e instanceof ApiError && e.details) return `${e.message} ${Object.values(e.details).join(' ')}`
+  if (e instanceof ApiError && e.status === 401) return 'Your session has ended. Sign in again to save trips.'
+  return e instanceof Error ? e.message : 'Something went wrong while planning.'
+}
+
 export default function App() {
+  const auth = useAuth()
   const [prefs, setPrefs] = useState<UserPreferences>(PRESETS[0].prefs)
   const [plan, setPlan] = useState<FinalTripPlan | null>(null)
+  const [savedTrip, setSavedTrip] = useState<Trip | null>(null)
   const [shown, setShown] = useState(0)
+  const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [trips, setTrips] = useState<TripSummary[] | null>(null)
+  const [tripsError, setTripsError] = useState<string | null>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
 
   const total = plan?.events.length ?? 0
   const running = plan !== null && shown < total
   const done = plan !== null && shown >= total
+  const busy = running || waiting
 
   useEffect(() => {
     if (!running) return
@@ -32,54 +50,139 @@ export default function App() {
     if (done) resultsRef.current?.focus()
   }, [done])
 
-  const run = (p: UserPreferences) => {
-    setError(null)
+  const refreshTrips = useCallback(async () => {
     try {
-      const result = planTrip(p)
-      setPlan(result)
-      setShown(prefersReducedMotion() ? result.events.length : 1)
+      setTrips(await api.listTrips())
+      setTripsError(null)
     } catch (e) {
-      setPlan(null)
-      setError(e instanceof Error ? e.message : 'Something went wrong while planning.')
+      setTripsError(describeError(e))
+    }
+  }, [])
+
+  // When the signed-in user changes, forget the previous user's trips (state reset during render).
+  const userId = auth.user?.id
+  const [tripsOwner, setTripsOwner] = useState(userId)
+  if (tripsOwner !== userId) {
+    setTripsOwner(userId)
+    setTrips(null)
+    setSavedTrip(null)
+  }
+  useEffect(() => {
+    // Loading data from the API is the external sync this effect exists for.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (userId) void refreshTrips()
+  }, [userId, refreshTrips])
+
+  const show = (result: FinalTripPlan, animate: boolean) => {
+    setPlan(result)
+    setShown(animate && !prefersReducedMotion() ? 1 : result.events.length)
+  }
+
+  const run = async (p: UserPreferences) => {
+    setError(null)
+    setSavedTrip(null)
+    if (!auth.user) {
+      // Signed out: plan in the browser, nothing is saved.
+      try {
+        show(planTrip(p), true)
+      } catch (e) {
+        setPlan(null)
+        setError(describeError(e))
+      }
+      return
+    }
+    // Signed in: the server plans it in a background function and saves it.
+    setPlan(null)
+    setWaiting(true)
+    try {
+      const created = await api.createTrip(p)
+      void refreshTrips()
+      const trip = await waitForPlan(created.id)
+      if (trip.status === 'failed' || !trip.plan) throw new Error(trip.error ?? 'Planning failed.')
+      setSavedTrip(trip)
+      show(trip.plan, true)
+    } catch (e) {
+      setError(describeError(e))
+    } finally {
+      setWaiting(false)
+      void refreshTrips()
     }
   }
 
-  const presetButtons = useMemo(
-    () =>
-      PRESETS.map((pr) => (
-        <button
-          key={pr.label}
-          type="button"
-          className="preset"
-          onClick={() => {
-            const p = pr.prefs()
-            setPrefs(p)
-            run(p)
-          }}
-        >
-          <strong>{pr.label}</strong>
-          <span>{pr.note}</span>
-        </button>
-      )),
-    [],
-  )
+  const openTrip = async (id: string) => {
+    setError(null)
+    try {
+      const trip = await api.getTrip(id)
+      if (!trip.plan) throw new Error('This trip has no plan yet.')
+      setPrefs(trip.preferences)
+      setSavedTrip(trip)
+      show(trip.plan, false)
+    } catch (e) {
+      setError(describeError(e))
+    }
+  }
+
+  const deleteTrip = async (id: string) => {
+    try {
+      await api.deleteTrip(id)
+      if (savedTrip?.id === id) {
+        setSavedTrip(null)
+        setPlan(null)
+      }
+    } catch (e) {
+      setTripsError(describeError(e))
+    }
+    void refreshTrips()
+  }
+
+  const presetButtons = PRESETS.map((pr) => (
+    <button
+      key={pr.label}
+      type="button"
+      className="preset"
+      disabled={busy}
+      onClick={() => {
+        const p = pr.prefs()
+        setPrefs(p)
+        void run(p)
+      }}
+    >
+      <strong>{pr.label}</strong>
+      <span>{pr.note}</span>
+    </button>
+  ))
 
   return (
     <div className="page">
       <header className="masthead">
         <p className="brand">TripMaker</p>
         <p className="demo-note">
-          Client-side demo. Every flight, hotel and price is sample data, and the four agents are simulated in your browser. No AI, server or database.
+          {auth.user
+            ? 'Signed in. Your trips are planned on the server and saved to your account. Flights, hotels and prices are still sample data.'
+            : 'Demo with sample data. Signed out, the four agents are simulated in your browser and nothing is saved.'}
         </p>
+        <AuthPanel user={auth.user} ready={auth.ready} onSignIn={auth.signIn} onSignUp={auth.signUp} onSignOut={auth.signOut} />
       </header>
+
+      {auth.notice && (
+        <p className="notice notice-ok banner" role="status">
+          {auth.notice}{' '}
+          <button type="button" className="link" onClick={auth.clearNotice}>
+            Dismiss
+          </button>
+        </p>
+      )}
 
       <main className="layout">
         <aside className="side">
-          <TripForm value={prefs} onChange={setPrefs} onSubmit={run} busy={running} />
+          <TripForm value={prefs} onChange={setPrefs} onSubmit={(p) => void run(p)} busy={busy} />
+          {auth.user && (
+            <MyTrips trips={trips} error={tripsError} activeId={savedTrip?.id ?? null} onOpen={(id) => void openTrip(id)} onDelete={(id) => void deleteTrip(id)} />
+          )}
         </aside>
 
         <div className="work">
-          {!plan && !error && (
+          {!plan && !error && !waiting && (
             <section className="intro" aria-labelledby="intro-title">
               <h1 id="intro-title">Four agents plan your trip together, and show their work.</h1>
               <p>
@@ -87,6 +190,12 @@ export default function App() {
               </p>
               <div className="presets">{presetButtons}</div>
             </section>
+          )}
+
+          {waiting && (
+            <p className="notice notice-ok" role="status">
+              Saved your request. The agents are planning it on the server…
+            </p>
           )}
 
           {error && (
@@ -99,6 +208,16 @@ export default function App() {
 
           {done && plan && (
             <div ref={resultsRef} tabIndex={-1} className="results-wrap">
+              {savedTrip && (
+                <TripPhoto
+                  key={savedTrip.id}
+                  trip={savedTrip}
+                  onChange={(hasPhoto) => {
+                    setSavedTrip({ ...savedTrip, hasPhoto })
+                    void refreshTrips()
+                  }}
+                />
+              )}
               <Results plan={plan} />
               <div className="again">
                 <p className="muted">Try another example:</p>
@@ -111,8 +230,8 @@ export default function App() {
 
       <footer className="foot">
         <p>
-          In the full system these steps call live flight, hotel, attraction and weather services through AI agents built with Agno. This demo keeps the
-          same rules (budget arithmetic, replanning limit, one neighbourhood per day) so the behaviour can be reviewed before any of that exists.
+          The backend runs on Netlify: Functions for the API and the background planner, Netlify Database for saved trips, Blobs for photos and Identity
+          for accounts. The planner still uses sample data and fixed rules; the AI agents and live travel APIs come next.
         </p>
       </footer>
     </div>

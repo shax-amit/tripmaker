@@ -3,7 +3,7 @@
 
 **Version:** 1.0.0  
 **Status:** Ratified  
-**Last Updated:** 2026-10-14  
+**Last Updated:** 2026-11-30  
 **Authors:** Principal Engineering Team  
 
 ---
@@ -344,6 +344,55 @@ We needed a reliable, structured source for flight and hotel data.
 
 ---
 
+## ADR-006: Backend on Netlify in TypeScript (Functions, Database, Blobs, Identity)
+
+**Status:** Accepted
+**Date:** 2026-11-30
+**Supersedes in part:** ADR-001 (Agno) and ADR-003 (Python tools) for the deployed product; see Consequences.
+
+### Context
+
+The course requires the product to be deployed on Netlify with continuous deployment from GitHub, using Netlify Database (Postgres), Netlify Blobs for files, Netlify Identity for users, and Netlify Functions as the only way to reach the backend. Netlify Functions run TypeScript/JavaScript or Go only; there is no Python runtime, and Netlify does not host long-running servers. The original design (ADR-001) runs the agents in Python with Agno.
+
+### Options Considered
+
+| Option | Summary | Main drawback |
+|---|---|---|
+| A. All on Netlify, TypeScript | API and planner as Netlify Functions; long planning runs in a Background Function (up to 15 minutes) | Python/Agno code is not used in production |
+| B. Hybrid | Python agents on another host (Render, Railway); Netlify Functions proxy to it | A second platform to deploy, secure and pay for; extra latency and cold starts |
+
+### Decision
+
+Option A. The backend is written in TypeScript inside `demo/`:
+
+- `netlify/functions/trips.mts`: `GET/POST /api/trips`, `GET/DELETE /api/trips/:id`
+- `netlify/functions/trip-photo.mts`: `GET/PUT/DELETE /api/trips/:id/photo` (Netlify Blobs store `trip-photos`)
+- `netlify/functions/plan-trip.mts`: Background Function that plans a queued trip and saves the result
+- `netlify/database/migrations/`: Postgres schema (table `trips`), applied by Netlify on every deploy
+- Netlify Identity: users sign up and sign in in the browser (`@netlify/identity`); functions read the user from the session cookie with `getUser()`
+- `server/handlers.ts` holds all logic as plain functions with injected dependencies, so it is unit-tested without Netlify.
+
+### Rationale
+
+1. One platform, matching the course requirements and the GitHub → Netlify continuous-deployment flow.
+2. The browser demo already contains the deterministic planner in TypeScript, so the backend reuses it unchanged (top-down approach).
+3. Background Functions remove the synchronous-timeout problem for multi-agent runs (PRD R-06).
+4. Every pull request gets a Deploy Preview with its own database branch, so changes are tested end to end before merge.
+
+### Trade-offs Accepted
+
+- The Python models, tools and tests remain as the reference implementation and specification, but are not deployed.
+- The LLM agents must be implemented in TypeScript (for example with the OpenAI/Anthropic SDKs or Netlify AI Gateway) instead of Agno.
+- Netlify Identity only works on deployed sites, not under local `netlify dev`.
+
+### Consequences
+
+- Next step: replace the deterministic planner inside the Background Function with LLM-backed agents, keeping all money arithmetic in deterministic code (ADR-003 still applies in spirit).
+- Architecture.md and the Roadmap must be updated to reflect the TypeScript runtime.
+- Preview deploys get database branches that may contain copied user data; preview links should not be shared publicly.
+
+---
+
 ## Decision Log Summary
 
 | ADR | Decision | Status | Date |
@@ -352,7 +401,8 @@ We needed a reliable, structured source for flight and hotel data.
 | ADR-002 | Use hierarchical coordinator orchestration pattern | Accepted | 2026-10-14 |
 | ADR-003 | Delegate all arithmetic to deterministic Python tools | Accepted | 2026-10-14 |
 | ADR-004 | Use Pydantic v2 for all inter-agent communication | Accepted | 2026-10-14 |
-| ADR-005 | Use Amadeus as primary flight/hotel API with SerpAPI fallback | Accepted | 2026-10-14 |
+| ADR-005 | Use Amadeus as primary flight/hotel API with SerpAPI fallback | Superseded by PRD R-01 (Amadeus Self-Service shut down 2026-07-17) | 2026-10-14 |
+| ADR-006 | Backend on Netlify in TypeScript (Functions, Database, Blobs, Identity) | Accepted | 2026-11-30 |
 
 ---
 
