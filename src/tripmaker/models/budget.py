@@ -1,34 +1,41 @@
-"""Budget related data models."""
+"""Budget models (Architecture.md §5.7)."""
 
-import uuid
-from pydantic import BaseModel, Field, confloat, validator
-from typing import List, Optional
+from datetime import UTC, datetime
+
+from pydantic import BaseModel, Field
+
+from .user_preferences import BudgetAuditStatus
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class BudgetLineItem(BaseModel):
-    item_name: str
-    cost_usd: confloat(ge=0)
-    category: Optional[str] = None
+    # FLIGHTS_OUTBOUND, FLIGHTS_RETURN, ACCOMMODATION, ACTIVITIES, MEALS, LOCAL_TRANSPORT, MISC
+    category: str
+    description: str
+    amount_usd: float = Field(..., ge=0.0)
+    percentage_of_total: float = 0.0  # Computed post-aggregation
 
 
 class BudgetAuditReport(BaseModel):
-    status: str = Field(..., description="OK or VIOLATION")
-    total_cost_usd: confloat(ge=0)
-    variance_usd: confloat(ge=0) = 0.0
-    budget_ceiling_usd: Optional[confloat(ge=0)] = None
-    line_items: List[BudgetLineItem] = []
-
-    @validator("status")
-    def check_status(cls, v):
-        if v not in {"ok", "violation"}:
-            raise ValueError("status must be 'ok' or 'violation'")
-        return v
+    budget_ceiling_usd: float
+    contingency_buffer_usd: float
+    usable_budget_usd: float
+    line_items: list[BudgetLineItem]
+    total_spent_usd: float
+    remaining_budget_usd: float
+    contingency_used_usd: float
+    status: BudgetAuditStatus
+    currency_preference: str = "USD"
+    conversion_rate: float | None = None
+    generated_at: datetime = Field(default_factory=_utcnow)
 
 
 class BudgetViolationAlert(BaseModel):
-    message: str
-    overage_usd: confloat(gt=0)
-    affected_items: List[BudgetLineItem] = []
-
-    class Config:
-        json_encoders = {uuid.UUID: lambda u: str(u)}
+    overage_usd: float = Field(..., gt=0.0)
+    top_cost_drivers: list[dict]  # [{category, cost_usd, percentage, recommendation}]
+    replan_cycle: int = Field(..., ge=0)
+    suggested_reductions: list[str]
+    status: BudgetAuditStatus = BudgetAuditStatus.OVER_BUDGET

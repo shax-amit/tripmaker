@@ -1,41 +1,40 @@
 """TripMaker data models package.
 
-Exports all model submodules for convenient import:
 ```python
 from tripmaker.models import UserPreferences, FlightOption, HotelOption, ...
 ```
 """
 
-from .user_preferences import (
-    TravelerProfile,
-    BudgetStyle,
-    AccommodationPreference,
-    PacePreference,
-    FlightClass,
-    ActivityCategory,
-    BudgetAuditStatus,
-    OrchestratorPhase,
-    UserPreferences,
-)
-from .flights import Coordinates, FlightSegment, FlightOption
-from .hotels import HotelOption
 from .activities import (
-    TimeSlot,
     ActivityItem,
+    DailyPlan,
     MealRecommendation,
     ScheduledActivity,
-    DailyPlan,
+    TimeSlot,
 )
-from .budget import BudgetLineItem, BudgetAuditReport, BudgetViolationAlert
+from .budget import BudgetAuditReport, BudgetLineItem, BudgetViolationAlert
+from .flights import Coordinates, FlightOption, FlightSegment
+from .hotels import HotelOption
 from .itinerary import ConflictResolutionEntry, ExecutionTrace, FinalTripPlan
 from .packets import (
     AgentError,
-    FlightHotelTaskPacket,
-    FlightHotelResultPacket,
-    AttractionsTaskPacket,
     AttractionsResultPacket,
+    AttractionsTaskPacket,
     BudgetTaskPacket,
+    FlightHotelResultPacket,
+    FlightHotelTaskPacket,
     TripPlanState,
+)
+from .user_preferences import (
+    AccommodationPreference,
+    ActivityCategory,
+    BudgetAuditStatus,
+    BudgetStyle,
+    FlightClass,
+    OrchestratorPhase,
+    PacePreference,
+    TravelerProfile,
+    UserPreferences,
 )
 
 __all__ = [

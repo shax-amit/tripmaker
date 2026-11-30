@@ -1,0 +1,64 @@
+@startuml 02_agent_sequence
+' TripMaker — agent invocation sequence (Architecture.md §1.2)
+title TripMaker: agent invocation sequence
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign center
+skinparam ParticipantBorderColor #15233F
+skinparam ParticipantBackgroundColor #FFFFFF
+autonumber
+
+actor User as U
+participant "Validator" as V
+participant "Lead Orchestrator" as O
+participant "Flights & Hotels\nAgent" as FH
+participant "Attractions & Routes\nAgent" as AR
+participant "Budget\nAgent" as BA
+collections "External APIs\n(SerpAPI, Tavily,\nOpenWeatherMap,\nExchangeRate)" as API
+
+U -> V : UserPreferences (CLI / JSON)
+V -> O : validated UserPreferences
+
+O -> FH : FlightHotelTaskPacket
+activate FH
+par flights and hotels in parallel
+  FH -> API : search_flights()
+  API --> FH : offers
+else
+  FH -> API : search_hotels()
+  API --> FH : offers
+end
+FH --> O : FlightHotelResultPacket
+deactivate FH
+
+O -> AR : AttractionsTaskPacket\n(hotel coordinates as geo-anchor)
+activate AR
+AR -> API : get_weather_forecast()
+AR -> API : fetch_attractions()
+AR -> AR : plan_daily_routes()
+AR --> O : AttractionsResultPacket
+deactivate AR
+
+loop until OK or replan_cycles = MAX_REPLAN_CYCLES (3)
+  O -> BA : BudgetTaskPacket (all cost items)
+  activate BA
+  BA -> BA : calculate_budget_variance()
+  alt within budget
+    BA --> O : BudgetAuditReport (OK / LOW_BUFFER)
+    deactivate BA
+  else over budget
+    BA --> O : BudgetViolationAlert\n(overage, top cost drivers)
+    deactivate BA
+    O -> O : log ConflictResolutionEntry\nreplan_cycles += 1
+    alt top driver = ACCOMMODATION or FLIGHTS
+      O -> FH : FlightHotelTaskPacket\n(max_hotel_nightly_rate_usd)
+      FH --> O : updated FlightHotelResultPacket
+    else top driver = ACTIVITIES or MEALS
+      O -> AR : AttractionsTaskPacket\n(cheaper options)
+      AR --> O : updated AttractionsResultPacket
+    end
+  end
+end
+
+O -> O : synthesize FinalTripPlan
+O --> U : FinalTripPlan (Markdown + JSON)
+@enduml

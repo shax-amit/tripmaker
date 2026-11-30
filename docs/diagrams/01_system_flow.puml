@@ -1,0 +1,58 @@
+@startuml 01_system_flow
+' TripMaker — end-to-end workflow (Architecture.md §1.1)
+title TripMaker: end-to-end workflow
+skinparam defaultFontName Arial
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #15233F
+skinparam ArrowColor #15233F
+skinparam PartitionBorderColor #5B667A
+
+start
+:User input (CLI / JSON);
+:Validate **UserPreferences**\n(Pydantic, FR-001);
+if (Valid?) then (no)
+  :Return ValidationError\nwith field names;
+  stop
+else (yes)
+endif
+
+partition "Lead Orchestrator" {
+  :Create **TripPlanState**\nphase = VALIDATING;
+  :Build **FlightHotelTaskPacket**;
+}
+
+partition "Flights & Hotels Agent" {
+  fork
+    :search_flights()\n→ FlightOption[];
+  fork again
+    :search_hotels()\n→ HotelOption[];
+  end fork
+  :Return **FlightHotelResultPacket**;
+}
+
+repeat
+  partition "Attractions & Routes Agent" {
+    :get_weather_forecast()\n→ WeatherContext;
+    :fetch_attractions()\n→ ActivityItem[];
+    :plan_daily_routes()\n(anchored on hotel location)\n→ DailyPlan[];
+    :Return **AttractionsResultPacket**;
+  }
+  partition "Budget Agent" {
+    :calculate_budget_variance()\n(deterministic Python, ADR-003);
+  }
+  backward:Orchestrator replans the top cost driver\n(cheaper hotel / flight / fewer paid activities)\nreplan_cycles += 1;
+repeat while (Over budget AND replan_cycles < MAX_REPLAN_CYCLES?) is (yes) not (no)
+
+partition "Lead Orchestrator" {
+  if (Still over budget?) then (yes)
+    :Add DEGRADED_MODE flag\nand UNRESOLVED conflict entry;
+  else (no)
+    if (Remaining < 5% of ceiling?) then (yes)
+      :Add LOW_BUFFER flag;
+    endif
+  endif
+  :Assemble **FinalTripPlan**\n+ conflict_resolution_log\n+ execution_trace;
+}
+:Output Markdown + JSON;
+stop
+@enduml

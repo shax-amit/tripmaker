@@ -1,0 +1,160 @@
+@startuml 05_data_model
+' TripMaker — core data model (Architecture.md §5)
+title TripMaker: core data model
+skinparam defaultFontName Arial
+skinparam ClassBorderColor #15233F
+skinparam ClassBackgroundColor #FFFFFF
+hide methods
+
+class UserPreferences {
+  origin_city: str
+  destination_city: str
+  departure_date: date
+  return_date: date
+  num_travelers: int
+  budget_ceiling_usd: float
+  traveler_profile: TravelerProfile
+  budget_style: BudgetStyle
+  interests: list[str]
+  must_visit: list[str]
+  avoid_activities: list[str]
+  pace_preference: PacePreference
+  trip_duration_days: int
+}
+
+class Coordinates {
+  lat: float
+  lon: float
+}
+
+class FlightSegment {
+  flight_number: str
+  carrier_code: str
+  origin_airport: str
+  destination_airport: str
+  departure_datetime_local: datetime
+  arrival_datetime_local: datetime
+  duration_minutes: int
+}
+
+class FlightOption {
+  option_id: str
+  total_duration_minutes: int
+  num_stops: int
+  price_per_person_usd: float
+  total_price_usd: float
+  flight_class: FlightClass
+  source: str
+  composite_score: float
+  is_recommended: bool
+}
+
+class HotelOption {
+  option_id: str
+  name: str
+  star_rating: float
+  nightly_rate_usd: float
+  total_cost_usd: float
+  num_nights: int
+  distance_to_center_km: float
+  is_recommended: bool
+}
+
+class ActivityItem {
+  name: str
+  category: ActivityCategory
+  district: str
+  duration_minutes: int
+  cost_per_person_usd: float
+  is_must_visit: bool
+}
+
+class ScheduledActivity {
+  time_slot: TimeSlot
+  start_time: time
+  end_time: time
+}
+
+class DailyPlan {
+  day_number: int
+  date: date
+  day_type: str
+  daily_total_cost_usd: float
+}
+
+class MealRecommendation {
+  name: str
+  meal_type: str
+  cost_per_person_usd: float
+}
+
+class BudgetLineItem {
+  category: str
+  amount_usd: float
+  percentage_of_total: float
+}
+
+class BudgetAuditReport {
+  budget_ceiling_usd: float
+  contingency_buffer_usd: float
+  total_spent_usd: float
+  remaining_budget_usd: float
+  status: BudgetAuditStatus
+}
+
+class BudgetViolationAlert {
+  overage_usd: float
+  top_cost_drivers: list[dict]
+  replan_cycle: int
+}
+
+class ConflictResolutionEntry {
+  conflict_type: str
+  description: str
+  resolution: str
+  status: str
+}
+
+class ExecutionTrace {
+  total_duration_seconds: float
+  replan_cycles: int
+  agents_invoked: list[str]
+  api_calls_made: int
+}
+
+class FinalTripPlan {
+  plan_id: str
+  generated_at: datetime
+  plan_quality_flags: list[str]
+  summary_markdown: str
+}
+
+class TripPlanState {
+  session_id: str
+  phase: OrchestratorPhase
+  replan_cycles: int
+  max_replan_cycles: int
+}
+
+FlightOption "1" *-- "1..*" FlightSegment
+HotelOption *-- Coordinates
+ActivityItem *-- Coordinates
+ScheduledActivity --> "1" ActivityItem
+DailyPlan "1" *-- "0..*" ScheduledActivity
+DailyPlan "1" *-- "0..*" MealRecommendation
+BudgetAuditReport "1" *-- "1..*" BudgetLineItem
+
+FinalTripPlan --> "1" UserPreferences
+FinalTripPlan --> "1" FlightOption : outbound_flight
+FinalTripPlan --> "1" FlightOption : return_flight
+FinalTripPlan --> "1" HotelOption : hotel
+FinalTripPlan "1" *-- "1..*" DailyPlan
+FinalTripPlan --> "1" BudgetAuditReport
+FinalTripPlan "1" *-- "0..*" ConflictResolutionEntry
+FinalTripPlan *-- "1" ExecutionTrace
+
+TripPlanState --> "0..1" UserPreferences
+TripPlanState --> "0..1" BudgetAuditReport
+TripPlanState --> "0..1" BudgetViolationAlert
+TripPlanState "1" *-- "0..*" ConflictResolutionEntry
+@enduml

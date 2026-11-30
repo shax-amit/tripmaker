@@ -1,36 +1,39 @@
-"""Flight related data models."""
+"""Flight data models (Architecture.md §5.3)."""
 
-import uuid
-from typing import List
-from pydantic import BaseModel, Field, conint, confloat, validator
+from datetime import datetime
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+from .user_preferences import FlightClass
 
 
 class Coordinates(BaseModel):
-    latitude: confloat(ge=-90, le=90)
-    longitude: confloat(ge=-180, le=180)
-
-    @validator("latitude", "longitude")
-    def round_coords(cls, v):
-        return round(v, 6)
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
 
 
 class FlightSegment(BaseModel):
     flight_number: str
-    airline: str
-    departure_airport: str
-    arrival_airport: str
-    departure_time: str  # ISO 8601 datetime string
-    arrival_time: str    # ISO 8601 datetime string
-    duration_minutes: int
+    carrier: str
+    carrier_code: str
+    origin_airport: str  # IATA airport code
+    destination_airport: str  # IATA airport code
+    departure_datetime_local: datetime
+    arrival_datetime_local: datetime
+    duration_minutes: int = Field(..., ge=0)
+    aircraft_type: str | None = None
 
 
 class FlightOption(BaseModel):
-    option_id: uuid.UUID = Field(default_factory=uuid.uuid4)
-    segments: List[FlightSegment]
-    total_price_usd: confloat(gt=0)
-    total_duration_minutes: int
-    composite_score: float = 0.0
+    option_id: str = Field(default_factory=lambda: str(uuid4()))
+    segments: list[FlightSegment]
+    total_duration_minutes: int = Field(..., ge=0)
+    num_stops: int = Field(..., ge=0)
+    price_per_person_usd: float = Field(..., ge=0.0)
+    total_price_usd: float = Field(..., ge=0.0)
+    flight_class: FlightClass
+    booking_url: str | None = None
+    source: str  # 'amadeus', 'serpapi', 'web_search'
+    composite_score: float = 0.0  # Lower is better
     is_recommended: bool = False
-
-    class Config:
-        json_encoders = {uuid.UUID: lambda u: str(u)}

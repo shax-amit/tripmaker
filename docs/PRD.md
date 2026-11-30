@@ -1,9 +1,9 @@
 # Product Requirements Document (PRD)
 # Multi-Agent Autonomous Travel Planner
 
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Status:** Approved for Engineering  
-**Last Updated:** 2026-10-14  
+**Last Updated:** 2026-11-23 (added §11 Testing Strategy, §12 Risks & Mitigations)  
 **Authors:** Principal Engineering Team  
 
 ---
@@ -19,7 +19,9 @@
 7. [Edge Cases & Failure Modes](#7-edge-cases--failure-modes)
 8. [Acceptance Criteria & KPIs](#8-acceptance-criteria--kpis)
 9. [Non-Functional Requirements](#9-non-functional-requirements)
-10. [Out of Scope](#10-out-of-scope)
+10. [Out of Scope](#10-out-of-scope-v10)
+11. [Testing Strategy](#11-testing-strategy)
+12. [Risks & Mitigations](#12-risks--mitigations)
 
 ---
 
@@ -431,3 +433,88 @@ STATUS: ✅ WITHIN BUDGET
 | Multi-destination / multi-city trips | v1.5 |
 | Loyalty program optimization | v2.0 |
 | User authentication & saved trips | v2.0 |
+
+---
+
+## 11. Testing Strategy
+
+Testing is treated as a product requirement, not an afterthought. Every functional requirement (§4) and every edge case (§7) MUST be traceable to at least one automated test.
+
+### 11.1 Test Levels (Test Pyramid)
+
+| Level | What is tested | How | Runs on | Share of tests |
+|---|---|---|---|---|
+| **Unit** | Pydantic models, deterministic tools (`calculate_budget_variance`, ranking, ISO-duration parsing), parsers of raw API payloads | `pytest`, HTTP mocked with `respx`, no network, no LLM | Every commit | ~70% |
+| **Integration** | One agent + its tools; orchestrator state transitions; replanning loop | Real Agno agents with a **mocked or local LLM** (Ollama) and recorded API fixtures | Every PR | ~20% |
+| **End-to-End (E2E)** | Full run: `UserPreferences` → `FinalTripPlan` for fixed scenarios (couple/Barcelona, family/Rome, backpacker/Bangkok) | CLI invoked in tests; output validated against §8 acceptance criteria | Nightly / before release | ~10% |
+| **Live API smoke** | Keys valid, providers reachable, response shapes unchanged | `scripts/validate_apis.py` | Manually / weekly | — |
+| **Client demo (UI)** | Form validation, rendering of itinerary and budget from mock data | Vitest + React Testing Library | Every commit of `demo/` | — |
+
+### 11.2 Requirement → Test Traceability
+
+| Requirement | Example test cases |
+|---|---|
+| **FR-001** Validation | departure < today+3 rejected · `return_date <= departure_date` rejected · origin = destination (case-insensitive) rejected · `num_children > 0` with no ages → default `[6, 10]` + `ASSUMPTION_MADE` flag · `budget_ceiling_usd <= 0` rejected |
+| **FR-002** Flights | 5 offers → top 3 returned, sorted by composite score, only #1 has `is_recommended=True` · ranking is deterministic for equal input · provider error / 0 results → fallback provider called · timeout → empty list, no exception |
+| **FR-003** Hotels | star filter matches `budget_style` · `max_nightly_rate_usd` respected during replanning · hotels farther than `max_distance_km_center` are excluded |
+| **FR-004** Daily plans | every trip day has a `DailyPlan` · no overlapping `ScheduledActivity` times · all `must_visit` scheduled or listed in `unscheduled_must_visit` · zero items matching `avoid_activities` |
+| **FR-005** Budget | exact arithmetic with fixed inputs (OK / LOW_BUFFER / OVER_BUDGET) · contingency = ceiling × `DEFAULT_CONTINGENCY_PCT` · top cost drivers identified · currency fallback marked `is_estimated=True` |
+| **FR-006** Conflicts | budget violation triggers replan · replanning stops after `MAX_REPLAN_CYCLES` · every resolution is written to `conflict_resolution_log` |
+| **FR-007** Synthesis | `FinalTripPlan` validates against schema · Markdown and JSON outputs are both produced · summary totals equal the budget report totals |
+| **§7.2** API failures | 429 → backoff then fallback · weather down → `ESTIMATED` forecast · full outage → `DEGRADED_MODE` flag |
+
+### 11.3 Testing Non-Deterministic (LLM) Behavior
+LLM output cannot be asserted with exact string equality. Instead:
+- **Schema assertions** — every agent result MUST parse into its Pydantic packet; a parse failure is a test failure.
+- **Property assertions** — check invariants, not wording: total ≤ ceiling, no time overlaps, all places came from a tool result (no hallucinated places).
+- **Mocked LLM** for unit/integration tests so they are fast, free and repeatable; `temperature=0` where a real model is used.
+- **Local models via Ollama** for integration runs, so tests do not consume paid API quota.
+- **Golden scenarios** — a small set of saved inputs whose outputs are reviewed manually when prompts change.
+
+### 11.4 Coverage Targets & Tooling
+
+| Area | Target | Tool |
+|---|---|---|
+| `models/`, `tools/` | ≥ 85% line coverage | `pytest-cov` (coverage.py) |
+| `core/` (orchestrator) | ≥ 75% | `pytest-cov` |
+| `calculate_budget_variance` | 100% line + branch | `pytest --cov-branch` |
+| Client demo (`demo/`) | ≥ 70% | Vitest + `@vitest/coverage-v8` |
+
+Command: `pytest --cov=tripmaker --cov-branch --cov-report=term-missing --cov-report=html`
+The build MUST fail if coverage drops below target (`--cov-fail-under=85`).
+
+### 11.5 Test Data & Isolation Rules
+- Unit and integration tests MUST NOT call real external APIs or need real keys; dummy keys are injected via environment fixtures.
+- Recorded API responses are stored as JSON fixtures under `tests/fixtures/`.
+- Date-dependent tests compute dates relative to `date.today()` so they never expire.
+- Module-level caches (e.g. auth tokens) are reset between tests.
+
+### 11.6 Definition of Done (per feature)
+1. Unit tests written and passing · 2. Coverage target met · 3. `ruff` and `mypy` clean · 4. Traceability row in §11.2 updated.
+
+---
+
+## 12. Risks & Mitigations
+
+Likelihood (L) and Impact (I): **H**igh / **M**edium / **L**ow.
+
+| ID | Risk | L | I | Mitigation / Workaround | Status |
+|---|---|---|---|---|---|
+| **R-01** | **Primary flight/hotel API unavailable.** Amadeus shut down its Self-Service API portal on 17 July 2026; self-service keys no longer work and only contract-based Enterprise access remains. | — | H | Switch primary source to **SerpAPI (Google Flights / Google Hotels)**; keep web search as fallback. Hide providers behind a common `FlightProvider` / `HotelProvider` interface so a provider can be swapped without touching agents. Update ADR-005. | 🔴 **Materialized** — must be handled before Phase 3 |
+| **R-02** | Free-tier quotas exhausted (e.g. SerpAPI ~100 searches/month, Tavily ~1,000 calls/month) | H | M | Cache responses per (route, dates) for the session; mock all APIs in tests; run live calls only in smoke tests; track calls in `execution_trace.api_calls_made`. | 🟡 Open |
+| **R-03** | LLM hallucinates places, prices or opening hours | M | H | Agents may only use places returned by tools; output validated against tool results; LLM-only content tagged *UNVERIFIED*; all money computed in Python (ADR-003). | 🟡 Mitigated by design |
+| **R-04** | LLM API cost or key unavailable (quota, billing, outage) | M | M | Provider-agnostic model config (OpenAI / Anthropic); **Ollama** local model as development and fallback option. | 🟡 Open |
+| **R-05** | Flaky tests due to non-deterministic LLM output | H | M | Mock the LLM in unit/integration tests; assert schemas and invariants, not text (§11.3). | 🟡 Mitigated by design |
+| **R-06** | End-to-end latency above 45 s target | M | M | Run flight and hotel searches in parallel; cap replanning at 3 cycles; set per-request timeouts (`REQUEST_TIMEOUT_SECONDS`). | 🟡 Open |
+| **R-07** | Breaking changes in fast-moving dependencies (Agno, OpenAI SDK) | M | M | Pin compatible version ranges in `pyproject.toml`; lock file; upgrade deliberately with tests. | 🟡 Open |
+| **R-08** | Schema drift between documentation, models and tools (field names diverge) | H | M | `Architecture.md §5` is the single source of truth; models implemented exactly from it; tests build models from documented examples. | 🟢 Fixed (Nov 2026) |
+| **R-09** | Endless or oscillating replanning loop (cheaper hotel → farther → more transport cost → over budget) | M | M | Hard limit `MAX_REPLAN_CYCLES`; each cycle must reduce total cost or the loop stops and returns the best plan with an `UNRESOLVED` conflict entry. | 🟡 Open |
+| **R-10** | Prices change between search and booking | H | L | Show "price at search time" + timestamp; link to provider for final price; keep 10% contingency buffer. | 🟢 Accepted |
+| **R-11** | API keys leaked to Git | L | H | `.env` git-ignored; keys loaded only via `Settings`; no keys in code; secret scanning in CI. | 🟢 Mitigated |
+| **R-12** | Scope too large for the course timeline | M | H | Deliver in thin vertical slices: client-only demo first, then tools, then one agent end-to-end, then the rest. | 🟡 Open |
+
+### 12.1 Early Validation Plan
+Risks involving external services MUST be checked as early as possible, before agents depend on them:
+1. Run `scripts/validate_apis.py` with real keys for every provider and record the result.
+2. Make one real call per provider and save the raw JSON as a test fixture (verifies the response shape the parser expects).
+3. For any provider that fails, choose and document the replacement in `Decision_Log.md` before continuing.

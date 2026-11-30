@@ -13,9 +13,10 @@ from rich.console import Console
 from rich.table import Table
 
 # Import settings – will automatically read .env if present
-from tripmaker.config.settings import Settings
+from tripmaker.config.settings import Settings, get_settings
 
 console = Console()
+
 
 def ping_openai(settings: Settings) -> Tuple[bool, str]:
     """Check OpenAI API key validity via a lightweight request.
@@ -24,22 +25,24 @@ def ping_openai(settings: Settings) -> Tuple[bool, str]:
     """
     try:
         import openai
-        client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
-        # Use a cheap endpoint – models list does not cost tokens
-        # Since this is a sync script, use the sync client for simplicity
-        sync_client = openai.OpenAI(api_key=settings.openai_api_key)
-        sync_client.models.list(limit=1)
+
+        # Listing models is free and proves the key works.
+        client = openai.OpenAI(api_key=settings.openai_api_key.get_secret_value())
+        client.models.list()
         return True, "OK"
     except Exception as exc:  # pragma: no cover – network errors are environment‑specific
         return False, str(exc)
 
+
 def ping_tavily(settings: Settings) -> Tuple[bool, str]:
     try:
         import httpx
-        resp = httpx.get(
+
+        resp = httpx.post(
             "https://api.tavily.com/search",
-            params={"api_key": settings.tavily_api_key, "query": "test", "max_results": 1},
-            timeout=5,
+            headers={"Authorization": f"Bearer {settings.tavily_api_key.get_secret_value()}"},
+            json={"query": "test", "max_results": 1},
+            timeout=10,
         )
         if resp.status_code == 200:
             return True, "OK"
@@ -47,28 +50,33 @@ def ping_tavily(settings: Settings) -> Tuple[bool, str]:
     except Exception as exc:
         return False, str(exc)
 
+
 def ping_openweathermap(settings: Settings) -> Tuple[bool, str]:
     try:
         import httpx
+
         resp = httpx.get(
             "https://api.openweathermap.org/data/2.5/weather",
-            params={"q": "London", "appid": settings.openweathermap_api_key},
+            params={"q": "London", "appid": settings.openweathermap_api_key.get_secret_value()},
             timeout=5,
         )
         return resp.status_code == 200, "OK" if resp.status_code == 200 else f"{resp.status_code}"
     except Exception as exc:
         return False, str(exc)
 
+
 def ping_amadeus(settings: Settings) -> Tuple[bool, str]:
     try:
         import httpx
+
+        assert settings.amadeus_api_key and settings.amadeus_api_secret
         # OAuth token endpoint – client credentials grant
         token_resp = httpx.post(
-            "https://test.api.amadeus.com/v1/security/oauth2/token",
+            f"{settings.amadeus_base_url}/v1/security/oauth2/token",
             data={
                 "grant_type": "client_credentials",
-                "client_id": settings.amadeus_api_key,
-                "client_secret": settings.amadeus_api_secret,
+                "client_id": settings.amadeus_api_key.get_secret_value(),
+                "client_secret": settings.amadeus_api_secret.get_secret_value(),
             },
             timeout=5,
         )
@@ -77,7 +85,7 @@ def ping_amadeus(settings: Settings) -> Tuple[bool, str]:
         token = token_resp.json().get("access_token")
         # Ping a cheap endpoint – airport nearest to a location
         test_resp = httpx.get(
-            "https://test.api.amadeus.com/v1/reference-data/locations/airports",
+            f"{settings.amadeus_base_url}/v1/reference-data/locations/airports",
             params={"keyword": "JFK", "page[limit]": 1},
             headers={"Authorization": f"Bearer {token}"},
             timeout=5,
@@ -86,20 +94,40 @@ def ping_amadeus(settings: Settings) -> Tuple[bool, str]:
     except Exception as exc:
         return False, str(exc)
 
+
 def ping_serpapi(settings: Settings) -> Tuple[bool, str]:
     try:
         import httpx
+
         resp = httpx.get(
             "https://serpapi.com/search",
-            params={"engine": "google", "q": "test", "api_key": settings.serpapi_key},
+            params={
+                "engine": "google",
+                "q": "test",
+                "api_key": settings.serpapi_key.get_secret_value() if settings.serpapi_key else "",
+            },
             timeout=5,
         )
         return resp.status_code == 200, "OK" if resp.status_code == 200 else f"{resp.status_code}"
     except Exception as exc:
         return False, str(exc)
 
+
+def ping_exchangerate(settings: Settings) -> Tuple[bool, str]:
+    try:
+        import httpx
+
+        resp = httpx.get(
+            f"https://v6.exchangerate-api.com/v6/{settings.exchangerate_api_key.get_secret_value()}/pair/USD/EUR",
+            timeout=5,
+        )
+        return resp.status_code == 200, "OK" if resp.status_code == 200 else f"{resp.status_code}"
+    except Exception as exc:
+        return False, str(exc)
+
+
 def main() -> int:
-    settings = Settings()
+    settings: Settings = get_settings()
     checks: List[Tuple[str, bool, str]] = []
 
     # Mandatory services – failures are fatal
@@ -109,21 +137,27 @@ def main() -> int:
     checks.append(("Tavily", ok, msg))
     ok, msg = ping_openweathermap(settings)
     checks.append(("OpenWeatherMap", ok, msg))
-    ok, msg = ping_amadeus(settings)
-    checks.append(("Amadeus", ok, msg))
-
-    # Optional services – warn only
+    ok, msg = ping_exchangerate(settings)
+    checks.append(("ExchangeRate-API", ok, msg))
     if settings.serpapi_key:
         ok, msg = ping_serpapi(settings)
-        checks.append(("SerpAPI (optional)", ok, msg))
+        checks.append(("SerpAPI (flights/hotels)", ok, msg))
     else:
-        checks.append(("SerpAPI (optional)", False, "[⚠️ Skipped / Missing key]"))
+        checks.append(("SerpAPI (flights/hotels)", False, "Missing SERPAPI_KEY"))
+
+    # Optional services – warn only
+    if settings.amadeus_enabled:
+        ok, msg = ping_amadeus(settings)
+        checks.append(("Amadeus (optional, Self-Service retired 2026-07)", ok, msg))
+    else:
+        checks.append(("Amadeus (optional, Self-Service retired 2026-07)", False, "[⚠️ Skipped / Missing key]"))
 
     if settings.anthropic_api_key:
         # Simple health: call Claude model list (no cost)
         try:
             import anthropic
-            client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+
+            client = anthropic.Anthropic(api_key=settings.anthropic_api_key.get_secret_value())
             client.models.list(limit=1)
             checks.append(("Anthropic (optional)", True, "OK"))
         except Exception as e:
@@ -144,6 +178,7 @@ def main() -> int:
     # Return non‑zero if any mandatory check failed
     mandatory_failed = any(not ok for name, ok, _ in checks if "optional" not in name.lower())
     return 1 if mandatory_failed else 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

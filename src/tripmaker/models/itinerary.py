@@ -1,53 +1,53 @@
-"""Itinerary related data models for final output and execution trace."""
+"""Final output models (Architecture.md §5.8)."""
 
-import uuid
-from datetime import date
-from typing import List, Optional
+from datetime import UTC, datetime
+from uuid import uuid4
 
-from pydantic import BaseModel, Field, confloat, validator
+from pydantic import BaseModel, Field
 
 from .activities import DailyPlan
-from .budget import BudgetAuditReport, BudgetViolationAlert
+from .budget import BudgetAuditReport
 from .flights import FlightOption
 from .hotels import HotelOption
-from .user_preferences import UserPreferences, OrchestratorPhase
+from .user_preferences import UserPreferences
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class ConflictResolutionEntry(BaseModel):
-    issue: str
-    resolution_action: str
-    resolved_by: str  # agent name
-    timestamp: Optional[date] = None
+    conflict_id: str
+    conflict_type: str  # BUDGET, TEMPORAL, GEOGRAPHIC, PREFERENCE
+    description: str
+    resolution: str
+    replan_cycle: int | None = None
+    status: str  # RESOLVED, UNRESOLVED, PARTIAL
 
 
 class ExecutionTrace(BaseModel):
-    phases: List[OrchestratorPhase]
-    started_at: Optional[date] = None
-    completed_at: Optional[date] = None
-    conflict_log: List[ConflictResolutionEntry] = []
-
-    @validator("phases")
-    def unique_phases(cls, v):
-        if len(set(v)) != len(v):
-            raise ValueError("Duplicate phases in execution trace")
-        return v
+    total_duration_seconds: float = Field(..., ge=0.0)
+    orchestrator_cycles: int = Field(..., ge=0)
+    replan_cycles: int = Field(..., ge=0)
+    agents_invoked: list[str]
+    tools_called: list[str]
+    api_calls_made: int = Field(..., ge=0)
+    api_errors: int = Field(..., ge=0)
+    warnings: list[str]
 
 
 class FinalTripPlan(BaseModel):
+    plan_id: str = Field(default_factory=lambda: str(uuid4()))
+    generated_at: datetime = Field(default_factory=_utcnow)
     user_preferences: UserPreferences
-    flight_option: FlightOption
-    hotel_option: HotelOption
-    daily_plans: List[DailyPlan]
-    budget_report: BudgetAuditReport
+    outbound_flight: FlightOption
+    return_flight: FlightOption
+    hotel: HotelOption
+    daily_plans: list[DailyPlan]
+    budget_audit: BudgetAuditReport
+    unscheduled_must_visit: list[str] = Field(default_factory=list)
+    conflict_resolution_log: list[ConflictResolutionEntry] = Field(default_factory=list)
     execution_trace: ExecutionTrace
-    status: str = Field(default="completed")
-    generated_at: Optional[date] = None
-
-    @validator("status")
-    def check_status(cls, v):
-        if v not in {"completed", "degraded", "failed"}:
-            raise ValueError("Invalid final plan status")
-        return v
-
-    class Config:
-        json_encoders = {uuid.UUID: lambda u: str(u)}
+    plan_quality_flags: list[str] = Field(default_factory=list)  # LOW_BUFFER, DEGRADED_MODE
+    trip_highlights: list[str] = Field(default_factory=list)
+    summary_markdown: str = ""

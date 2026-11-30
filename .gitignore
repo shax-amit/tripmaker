@@ -8,20 +8,28 @@ __pycache__/
 
 # Virtual environment
 .venv/
-.env
 
-# pytest cache
+# Secrets: never commit real keys (.env.example is the template)
+.env
+.env.*
+!.env.example
+
+# pytest / coverage
 .pytest_cache/
 .coverage
 htmlcov/
+coverage.xml
 
-# mypy cache
+# mypy / ruff caches
 .mypy_cache/
-
-# ruff cache
 .ruff_cache/
 
 # Distribution / packaging
 build/
-Dist/
+dist/
 *.log
+
+# Client demo
+demo/node_modules/
+demo/dist/
+demo/coverage/

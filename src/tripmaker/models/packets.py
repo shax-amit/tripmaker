@@ -1,75 +1,116 @@
-"""Packet models for inter‑agent communication."""
+"""Inter-agent packet models and orchestrator state (Architecture.md §5.9)."""
 
-import uuid
-from datetime import date
-from typing import List, Optional
+from datetime import UTC, date, datetime, time
+from uuid import uuid4
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field
 
-from .user_preferences import UserPreferences, OrchestratorPhase, ActivityCategory
-from .itinerary import FinalTripPlan
-from .flights import FlightOption, FlightSegment
+from .activities import DailyPlan
+from .budget import BudgetAuditReport, BudgetViolationAlert
+from .flights import Coordinates, FlightOption
 from .hotels import HotelOption
-from .activities import ActivityItem, DailyPlan
-from .budget import BudgetAuditReport, BudgetViolationAlert, BudgetLineItem
+from .itinerary import ConflictResolutionEntry
+from .user_preferences import (
+    AccommodationPreference,
+    BudgetStyle,
+    FlightClass,
+    OrchestratorPhase,
+    PacePreference,
+    TravelerProfile,
+    UserPreferences,
+)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 class AgentError(BaseModel):
-    agent_name: str
-    error_message: str
-    timestamp: Optional[date] = None
+    agent: str
+    tool: str
+    error_type: str
+    message: str
+    is_fatal: bool = False
+    fallback_applied: bool = False
 
 
-# Flight & Hotels packets
 class FlightHotelTaskPacket(BaseModel):
     origin: str
     destination: str
     departure_date: date
     return_date: date
-    num_travelers: int
-    budget_style: str
-    accommodation_preference: str
+    num_travelers: int = Field(..., ge=1)
+    budget_style: BudgetStyle
+    accommodation_preference: AccommodationPreference | None = None
+    flight_class: FlightClass
+    usable_budget_usd: float  # Already has contingency deducted
+    max_hotel_nightly_rate_usd: float | None = None  # Set during replanning
 
 
 class FlightHotelResultPacket(BaseModel):
-    flight_options: List[FlightOption]
-    hotel_options: List[HotelOption]
-    errors: List[AgentError] = []
+    outbound_flights: list[FlightOption]
+    return_flights: list[FlightOption]
+    hotels: list[HotelOption]
+    recommended_outbound_flight: FlightOption
+    recommended_return_flight: FlightOption
+    recommended_hotel: HotelOption
+    subtotal_cost_usd: float
+    errors: list[AgentError] = Field(default_factory=list)
 
 
-# Attractions packets
 class AttractionsTaskPacket(BaseModel):
-    user_preferences: UserPreferences
-    flight_hotel_packet: FlightHotelResultPacket
-    # The geo‑anchor (hotel location) can be derived from selected hotel later
+    destination: str
+    trip_days: int = Field(..., ge=1)
+    departure_date: date
+    return_date: date
+    hotel_coordinates: Coordinates
+    traveler_profile: TravelerProfile
+    pace_preference: PacePreference
+    interests: list[str]
+    must_visit: list[str]
+    avoid_activities: list[str]
+    num_travelers: int = Field(..., ge=1)
+    children_ages: list[int]
+    dietary_restrictions: list[str]
+    arrival_time_local: time | None = None
+    departure_day_cutoff_time: time | None = None
 
 
 class AttractionsResultPacket(BaseModel):
-    daily_plans: List[DailyPlan]
-    errors: List[AgentError] = []
+    daily_plans: list[DailyPlan]
+    weather_context: dict  # WeatherContext - full schema in Tools_and_APIs.md
+    total_activities_cost_usd: float
+    total_meals_cost_usd: float
+    total_local_transport_cost_usd: float
+    unscheduled_must_visit: list[str]
+    errors: list[AgentError] = Field(default_factory=list)
 
 
-# Budget packets
 class BudgetTaskPacket(BaseModel):
-    user_preferences: UserPreferences
-    flight_hotel_packet: FlightHotelResultPacket
-    attractions_packet: AttractionsResultPacket
+    budget_ceiling_usd: float
+    contingency_pct: float = Field(default=0.10, ge=0.0, lt=1.0)
+    currency_preference: str = "USD"
+    outbound_flight_cost_usd: float
+    return_flight_cost_usd: float
+    hotel_cost_usd: float
+    activities_cost_usd: float
+    meals_cost_usd: float
+    local_transport_cost_usd: float
+    misc_buffer_usd: float = 0.0
+    replan_cycle: int = 0
 
 
 class TripPlanState(BaseModel):
-    user_preferences: UserPreferences
-    current_phase: OrchestratorPhase = OrchestratorPhase.PHASE_1
-    flight_hotel_result: Optional[FlightHotelResultPacket] = None
-    attractions_result: Optional[AttractionsResultPacket] = None
-    budget_report: Optional[BudgetAuditReport] = None
-    final_plan: Optional[FinalTripPlan] = None
-    errors: List[AgentError] = []
-
-    @validator("current_phase")
-    def valid_phase(cls, v):
-        if v not in OrchestratorPhase:
-            raise ValueError("Invalid orchestrator phase")
-        return v
-
-    class Config:
-        json_encoders = {uuid.UUID: lambda u: str(u)}
+    session_id: str = Field(default_factory=lambda: str(uuid4()))
+    phase: OrchestratorPhase = OrchestratorPhase.VALIDATING
+    user_preferences: UserPreferences | None = None
+    flight_hotel_result: FlightHotelResultPacket | None = None
+    attractions_result: AttractionsResultPacket | None = None
+    budget_audit: BudgetAuditReport | None = None
+    budget_violation: BudgetViolationAlert | None = None
+    replan_cycles: int = 0
+    max_replan_cycles: int = 3
+    conflict_log: list[ConflictResolutionEntry] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    errors: list[AgentError] = Field(default_factory=list)
+    started_at: datetime = Field(default_factory=_utcnow)

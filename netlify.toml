@@ -1,0 +1,9 @@
+# Netlify build settings for the client-side demo (demo/).
+# Connect the GitHub repo in Netlify and these settings are picked up automatically.
+[build]
+  base = "demo"
+  command = "npm ci && npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"

@@ -1,0 +1,31 @@
+@startuml 03_orchestrator_states
+' TripMaker — orchestrator state machine (Architecture.md §4.1, OrchestratorPhase enum §5.1)
+title TripMaker: orchestrator state machine
+skinparam defaultFontName Arial
+skinparam StateBorderColor #15233F
+skinparam StateBackgroundColor #FFFFFF
+hide empty description
+
+[*] --> VALIDATING : user input received
+VALIDATING --> ERROR : validation failed
+VALIDATING --> FLIGHT_HOTEL_PLANNING : task packets created
+
+FLIGHT_HOTEL_PLANNING --> ATTRACTIONS_PLANNING : FlightHotelResultPacket
+ATTRACTIONS_PLANNING --> BUDGET_AUDITING : AttractionsResultPacket
+
+BUDGET_AUDITING --> SYNTHESIZING : BudgetAuditReport\n(OK / LOW_BUFFER)
+BUDGET_AUDITING --> REPLANNING : BudgetViolationAlert
+
+REPLANNING --> FLIGHT_HOTEL_PLANNING : hotel / flights too expensive
+REPLANNING --> ATTRACTIONS_PLANNING : activities / meals too expensive
+REPLANNING --> SYNTHESIZING : replan_cycles = MAX_REPLAN_CYCLES\n[DEGRADED_MODE flag]
+
+SYNTHESIZING --> DONE : FinalTripPlan assembled
+DONE --> [*]
+ERROR --> [*]
+
+note right of REPLANNING
+  Each cycle must lower total cost,
+  otherwise stop (risk R-09).
+end note
+@enduml

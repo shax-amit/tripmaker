@@ -1,51 +1,76 @@
-"""Configuration settings for TripMaker using pydantic-settings.
+"""Configuration settings for TripMaker (Tools_and_APIs.md §1.2).
 
-All environment variables are loaded from a .env file (or the system environment).
-Defaults are provided where appropriate to allow development without all optional keys.
+All values are read from environment variables or a local ``.env`` file.
+No credentials are hard-coded anywhere in the codebase.
+
+Usage::
+
+    from tripmaker.config.settings import get_settings
+    settings = get_settings()
+
+``Settings`` is created lazily (on first use) so that importing a module never fails
+just because a key is missing, e.g. while running unit tests.
 """
 
-from typing import Optional
+from functools import lru_cache
+from typing import Any
 
-from pydantic import BaseSettings, Field
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    # Core provider keys
-    openai_api_key: str = Field(..., env="OPENAI_API_KEY")
-    openai_model: str = Field("gpt-4o", env="OPENAI_MODEL")
-    anthropic_api_key: Optional[str] = Field(None, env="ANTHROPIC_API_KEY")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,  # AMADEUS_API_KEY= (empty) counts as "not set"
+        populate_by_name=True,
+    )
 
-    amadeus_api_key: str = Field(..., env="AMADEUS_API_KEY")
-    amadeus_api_secret: str = Field(..., env="AMADEUS_API_SECRET")
+    # LLM
+    openai_api_key: SecretStr = Field(..., alias="OPENAI_API_KEY")
+    openai_model: str = Field(default="gpt-4o", alias="OPENAI_MODEL")
+    anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
 
-    serpapi_key: Optional[str] = Field(None, env="SERPAPI_KEY")
-    tavily_api_key: str = Field(..., env="TAVILY_API_KEY")
-    openweathermap_api_key: str = Field(..., env="OPENWEATHERMAP_API_KEY")
-    exchangerate_api_key: str = Field(..., env="EXCHANGERATE_API_KEY")
+    # Flights & hotels.
+    # Amadeus Self-Service was shut down on 2026-07-17 (PRD risk R-01), so its keys are optional;
+    # when they are missing the flight/hotel tools go straight to the SerpAPI fallback.
+    amadeus_api_key: SecretStr | None = Field(default=None, alias="AMADEUS_API_KEY")
+    amadeus_api_secret: SecretStr | None = Field(default=None, alias="AMADEUS_API_SECRET")
+    amadeus_base_url: str = Field(default="https://test.api.amadeus.com", alias="AMADEUS_BASE_URL")
+    serpapi_key: SecretStr | None = Field(default=None, alias="SERPAPI_KEY")
 
-    # Operational settings
-    log_level: str = Field("INFO", env="LOG_LEVEL")
-    max_replan_cycles: int = Field(3, env="MAX_REPLAN_CYCLES")
-    default_contingency_pct: float = Field(0.1, env="DEFAULT_CONTINGENCY_PCT")
-    request_timeout_seconds: int = Field(30, env="REQUEST_TIMEOUT_SECONDS")
-    max_retry_attempts: int = Field(3, env="MAX_RETRY_ATTEMPTS")
+    # Attractions, weather, currency
+    tavily_api_key: SecretStr = Field(..., alias="TAVILY_API_KEY")
+    openweathermap_api_key: SecretStr = Field(..., alias="OPENWEATHERMAP_API_KEY")
+    exchangerate_api_key: SecretStr = Field(..., alias="EXCHANGERATE_API_KEY")
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+    # System
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    max_replan_cycles: int = Field(default=3, ge=0, alias="MAX_REPLAN_CYCLES")
+    default_contingency_pct: float = Field(default=0.10, ge=0.0, lt=1.0, alias="DEFAULT_CONTINGENCY_PCT")
+    request_timeout_seconds: int = Field(default=30, gt=0, alias="REQUEST_TIMEOUT_SECONDS")
+    max_retry_attempts: int = Field(default=3, ge=0, alias="MAX_RETRY_ATTEMPTS")
 
-    def __repr__(self) -> str:  # pragma: no cover
-        # Hide secret values in representation
-        hidden = {
-            "openai_api_key": "***",
-            "anthropic_api_key": "***" if self.anthropic_api_key else None,
-            "amadeus_api_key": "***",
-            "amadeus_api_secret": "***",
-            "serpapi_key": "***" if self.serpapi_key else None,
-            "tavily_api_key": "***",
-            "openweathermap_api_key": "***",
-            "exchangerate_api_key": "***",
-        }
-        data = self.dict()
-        data.update(hidden)
-        return f"Settings({data})"
+    @property
+    def amadeus_enabled(self) -> bool:
+        return bool(
+            self.amadeus_api_key
+            and self.amadeus_api_secret
+            and self.amadeus_api_key.get_secret_value()
+            and self.amadeus_api_secret.get_secret_value()
+        )
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings (created on first call)."""
+    return Settings()  # type: ignore[call-arg]  # values come from the environment
+
+
+def __getattr__(name: str) -> Any:
+    # Keeps `from tripmaker.config.settings import settings` (as in the docs) working, lazily.
+    if name == "settings":
+        return get_settings()
+    raise AttributeError(name)

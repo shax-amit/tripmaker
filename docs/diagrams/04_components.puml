@@ -1,0 +1,82 @@
+@startuml 04_components
+' TripMaker — components and external dependencies
+title TripMaker: components and external services
+skinparam defaultFontName Arial
+skinparam componentStyle rectangle
+skinparam ComponentBorderColor #15233F
+skinparam ComponentBackgroundColor #FFFFFF
+
+actor User
+
+package "TripMaker (Python 3.11)" {
+  [CLI (Typer)] as CLI
+  [Settings (pydantic-settings)] as SET
+  package "core" {
+    [Lead Orchestrator\nTripPlanState] as ORCH
+  }
+  package "agents (Agno)" {
+    [Flights & Hotels Agent] as FHA
+    [Attractions & Routes Agent] as ARA
+    [Budget Agent] as BA
+  }
+  package "tools" {
+    [flight_tools] as FT
+    [hotel_tools] as HT
+    [attraction_tools] as AT
+    [weather_tools] as WT
+    [budget_tools\n(no LLM)] as BT
+    [search_tools\n(fallback)] as ST
+  }
+  package "models (Pydantic v2)" {
+    [UserPreferences, packets,\nFinalTripPlan] as MOD
+  }
+  [formatters\n(Markdown / JSON)] as FMT
+}
+
+cloud "LLM providers" {
+  [OpenAI / Anthropic] as LLM
+  [Ollama (local)] as OLL
+}
+
+cloud "Data APIs" {
+  [SerpAPI\nGoogle Flights / Hotels] as SERP
+  [Tavily] as TAV
+  [OpenWeatherMap] as OWM
+  [ExchangeRate-API] as FX
+}
+
+User --> CLI
+CLI --> ORCH
+SET ..> FT
+SET ..> ORCH
+ORCH --> FHA
+ORCH --> ARA
+ORCH --> BA
+ORCH --> FMT
+FHA --> FT
+FHA --> HT
+ARA --> AT
+ARA --> WT
+BA --> BT
+FT --> SERP
+HT --> SERP
+FT ..> ST : fallback
+AT --> TAV
+ST --> TAV
+WT --> OWM
+BT --> FX : convert_currency
+FHA ..> LLM
+ARA ..> LLM
+BA ..> LLM
+ORCH ..> LLM
+LLM .. OLL : alternative
+ORCH ..> MOD
+FHA ..> MOD
+ARA ..> MOD
+BA ..> MOD
+
+note bottom of SERP
+  Replaces Amadeus Self-Service,
+  which shut down 17 July 2026 (risk R-01).
+end note
+@enduml
