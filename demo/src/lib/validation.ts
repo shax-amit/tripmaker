@@ -1,7 +1,7 @@
 // Client-side port of FR-001 (Trip Parameter Ingestion & Validation).
 
 import { MAX_PLACE_LENGTH, normalizePlace } from './places'
-import type { UserPreferences } from './types'
+import type { FixedEvent, UserPreferences } from './types'
 
 export type FieldErrors = Partial<Record<keyof UserPreferences, string>>
 
@@ -66,11 +66,50 @@ export function validatePreferences(p: UserPreferences, now: Date = new Date()):
     errors.budgetCeilingUsd = 'Budget must be more than $0.'
   }
 
+  const custom = p.customInterests ?? []
+  if (custom.length > MAX_CUSTOM_INTERESTS) errors.customInterests = `Add at most ${MAX_CUSTOM_INTERESTS} interests of your own.`
+  else if (custom.some((c) => !c.trim() || c.trim().length > MAX_INTEREST_LENGTH)) {
+    errors.customInterests = `Each interest needs 1 to ${MAX_INTEREST_LENGTH} characters.`
+  }
+
+  const eventError = validateFixedEvents(p.fixedEvents ?? [], p.departureDate, p.returnDate)
+  if (eventError) errors.fixedEvents = eventError
+
   const clash = p.interests.filter((i) => p.avoidActivities.includes(i))
   if (clash.length > 0) {
     errors.avoidActivities = `You both want and avoid: ${clash.map(labelCategory).join(', ')}.`
   }
   return errors
+}
+
+export const MAX_CUSTOM_INTERESTS = 6
+export const MAX_INTEREST_LENGTH = 40
+export const MAX_FIXED_EVENTS = 5
+export const MAX_EVENT_TITLE = 80
+export const MAX_EVENT_LOCATION = 120
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/** The first problem with the user's fixed events, as one sentence, or null if they are all fine. */
+export function validateFixedEvents(events: FixedEvent[], departureDate: string, returnDate: string): string | null {
+  if (events.length > MAX_FIXED_EVENTS) return `Add at most ${MAX_FIXED_EVENTS} fixed events.`
+  for (const [i, e] of events.entries()) {
+    const name = e.title?.trim() ? `“${e.title.trim()}”` : `Event ${i + 1}`
+    if (!e.title?.trim()) return `Event ${i + 1}: give it a name, for example “Wedding”.`
+    if (e.title.trim().length > MAX_EVENT_TITLE) return `${name}: keep the name under ${MAX_EVENT_TITLE} characters.`
+    if ((e.location ?? '').length > MAX_EVENT_LOCATION) return `${name}: keep the place under ${MAX_EVENT_LOCATION} characters.`
+    if (!parseDate(e.date)) return `${name}: choose the date.`
+    if (parseDate(departureDate) && parseDate(returnDate) && (e.date < departureDate || e.date > returnDate)) {
+      return `${name} is on ${e.date}, outside your trip (${departureDate} to ${returnDate}).`
+    }
+    if (!HHMM.test(e.start ?? '') || !HHMM.test(e.end ?? '')) return `${name}: enter a start and end time.`
+    if (e.end <= e.start) return `${name}: the end time must be after the start time.`
+  }
+  const sorted = [...events].sort((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`))
+  for (let i = 1; i < sorted.length; i++) {
+    const [a, b] = [sorted[i - 1], sorted[i]]
+    if (a.date === b.date && b.start < a.end) return `“${a.title.trim()}” and “${b.title.trim()}” overlap on ${a.date}.`
+  }
+  return null
 }
 
 export function labelCategory(c: string): string {

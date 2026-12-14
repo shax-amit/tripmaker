@@ -1,4 +1,4 @@
-import type { BudgetLineItem, DailyPlan, FinalTripPlan, FlightOption } from '../lib/types'
+import type { BudgetLineItem, DailyPlan, FinalTripPlan, FlightOption, ScheduledActivity } from '../lib/types'
 import { labelCategory } from '../lib/validation'
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
@@ -157,6 +157,23 @@ function FlightRow({ label, date, f }: { label: string; date: string; f: FlightO
   )
 }
 
+function ActivityStop({ a }: { a: ScheduledActivity }) {
+  return (
+    <li>
+      <span className="stop-time">
+        {a.start}–{a.end}
+      </span>
+      <span className="stop-name">
+        {a.activity.name}
+        {a.isMustVisit && <span className="tag">Must see</span>}
+      </span>
+      <span className="stop-meta">
+        {a.activity.interest ?? labelCategory(a.activity.category)}, {a.activity.costPerPersonUsd === 0 ? 'free' : `${usd(a.activity.costPerPersonUsd)} pp`}
+      </span>
+    </li>
+  )
+}
+
 const DAY_TYPE: Record<string, string> = { ARRIVAL: 'Arrival', FULL_DAY: '', DEPARTURE: 'Departure' }
 
 function DayCard({ d, travelers }: { d: DailyPlan; travelers: number }) {
@@ -172,26 +189,32 @@ function DayCard({ d, travelers }: { d: DailyPlan; travelers: number }) {
           {d.district !== '—' ? d.district : 'Travel day'}
           <span className="muted">{d.weatherNote}</span>
         </p>
-        {d.activities.length === 0 ? (
+        {d.activities.length === 0 && !d.fixedEvents?.length ? (
           <p className="muted">
             {d.dayType === 'DEPARTURE' ? 'No activities. Check out and head to the airport.' : 'No activities. Time to travel and settle in.'}
           </p>
         ) : (
           <ol className="stops">
-            {d.activities.map((a) => (
-              <li key={a.activity.name}>
-                <span className="stop-time">
-                  {a.start}–{a.end}
-                </span>
-                <span className="stop-name">
-                  {a.activity.name}
-                  {a.isMustVisit && <span className="tag">Must see</span>}
-                </span>
-                <span className="stop-meta">
-                  {labelCategory(a.activity.category)}, {a.activity.costPerPersonUsd === 0 ? 'free' : `${usd(a.activity.costPerPersonUsd)} pp`}
-                </span>
-              </li>
-            ))}
+            {[
+              ...d.activities.map((a) => ({ start: a.start, node: <ActivityStop key={a.activity.name} a={a} /> })),
+              ...(d.fixedEvents ?? []).map((e) => ({
+                start: e.start,
+                node: (
+                  <li key={`event-${e.title}-${e.start}`} className="stop-fixed">
+                    <span className="stop-time">
+                      {e.start}–{e.end}
+                    </span>
+                    <span className="stop-name">
+                      {e.title}
+                      <span className="tag tag-fixed">Fixed</span>
+                    </span>
+                    <span className="stop-meta">{e.location || 'Your booked event'}</span>
+                  </li>
+                ),
+              })),
+            ]
+              .sort((x, y) => x.start.localeCompare(y.start))
+              .map((x) => x.node)}
           </ol>
         )}
         {d.meals.length > 0 && (

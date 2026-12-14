@@ -56,6 +56,44 @@ describe('App (client-side demo)', () => {
     expect(screen.queryByRole('heading', { name: 'Agents at work' })).not.toBeInTheDocument()
   })
 
+  it('starts with no must-see places', () => {
+    render(<App />)
+    expect(screen.getByLabelText('Must see (comma separated)')).toHaveValue('')
+  })
+
+  it('adds and removes interests of your own', () => {
+    render(<App />)
+    const input = screen.getByLabelText('Your own interest')
+    fireEvent.change(input, { target: { value: 'street art' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: 'Remove street art' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Agents at work' })).not.toBeInTheDocument() // Enter did not submit
+    fireEvent.change(input, { target: { value: 'Jazz' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove street art' }))
+    expect(screen.queryByRole('button', { name: 'Remove street art' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove Jazz' })).toBeInTheDocument()
+  })
+
+  it('plans around a fixed event and shows it on its day', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a fixed event' }))
+    const card = screen.getByRole('group', { name: 'Fixed event 1' })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    expect(screen.getByText(/Event 1: give it a name/)).toBeInTheDocument()
+
+    fireEvent.change(within(card).getByLabelText('What'), { target: { value: 'Dana’s wedding' } })
+    const departure = (screen.getByLabelText('Depart') as HTMLInputElement).value
+    const day3 = new Date(Date.parse(`${departure}T00:00:00Z`) + 2 * 86400000).toISOString().slice(0, 10)
+    fireEvent.change(within(card).getByLabelText('Date'), { target: { value: day3 } })
+    fireEvent.change(within(card).getByLabelText('Where (optional)'), { target: { value: 'Masia Can Riera' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the plan' }))
+    expect(screen.getByText('Dana’s wedding')).toBeInTheDocument()
+    expect(screen.getByText('Fixed')).toBeInTheDocument()
+    expect(screen.getByText('Masia Can Riera')).toBeInTheDocument()
+  })
+
   it('lets you type any city; signed out, cities without sample data ask you to sign in', () => {
     render(<App />)
     expect(screen.getByLabelText('From')).toHaveAttribute('type', 'text')

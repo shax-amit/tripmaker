@@ -141,6 +141,7 @@ export const ATTRACTIONS_TOOL: LlmTool = {
             costPerPersonUsd: { type: 'number', description: 'Typical adult ticket price in USD; 0 if free.' },
             outdoor: { type: 'boolean', description: 'True if it depends on daylight and good weather (parks, viewpoints, beaches).' },
             forMustVisit: { type: 'string', description: 'If this is one of the requested must-see places, that request exactly as the user wrote it.' },
+            forInterest: { type: 'string', description: 'If it was chosen for one of the "Own interests", that interest exactly as the user wrote it.' },
           },
           required: ['name', 'category', 'district', 'durationMinutes', 'costPerPersonUsd', 'outdoor'],
         },
@@ -185,6 +186,10 @@ function requestBlock(p: UserPreferences): string {
     `Interests: ${p.interests.map(labelCategory).join(', ') || 'none given'}`,
     `Avoid: ${p.avoidActivities.map(labelCategory).join(', ') || 'nothing'}`,
     `Must see: ${p.mustVisit.join('; ') || 'nothing specific'}`,
+    `Own interests: ${(p.customInterests ?? []).join('; ') || 'none'}`,
+    `Fixed events (already booked, local time): ${
+      (p.fixedEvents ?? []).map((e) => `${e.title} on ${e.date} ${e.start}–${e.end}${e.location ? ` at ${e.location}` : ''}`).join('; ') || 'none'
+    }`,
     '</trip_request>',
   ].join('\n')
 }
@@ -202,7 +207,8 @@ export function flightsHotelsPrompt(p: UserPreferences): string {
 As the Flights & Hotels agent, research:
 1. The origin and destination: city, country, main international airport (IATA code) and UTC offset on these dates. The user may write in any language or give an airport code.
 2. Two to four typical flights from the origin airport to the destination airport that airlines really operate (direct where possible, otherwise with connections), with local departure time, total duration, stops and a typical one-way economy price per person.
-3. Two real hotels in each budget tier (backpacker, mid-range, luxury, ultra luxury), with neighbourhood, stars, a typical nightly room rate for these dates and distance to the centre. Prefer central, well-located hotels.
+3. Two real hotels in each budget tier (backpacker, mid-range, luxury, ultra luxury), with neighbourhood, stars, a typical nightly room rate for these dates and distance to the centre. Prefer central, well-located hotels, or hotels near the location of a fixed event when one is given.
+4. If there is a fixed event on the day you fly out, include flights that land at least 2 hours before it starts.
 If the From or To place is not a real city or town you can identify, set status to UNKNOWN_PLACE and explain in "problem" in one short sentence.
 Everything else in the request (must-see places, interests, budget) is not your concern here: answer OK.`
 }
@@ -216,6 +222,8 @@ As the Attractions & Routes agent, research the destination:
    Leave out must-see places that are not in this destination (for example a landmark of another city): the planner
    reports them to the user. They are never a reason for UNKNOWN_PLACE.
    Favour the interests, include no category from "avoid" (except must-see places), and suit the travelers (no nightlife for families with kids).
+   For each of the "Own interests", include 2 to 4 activities that match it, pick the closest category, and set "forInterest" to the interest as the user wrote it.
+   Fixed events are already booked: the planner keeps their time free, so do not add them as activities.
 2. Six real restaurants of different cuisines with a typical cost per person.
 3. Typical weather for these dates and the daily public transport cost per person.
 If the destination itself is not a real city or town you can identify, set status to UNKNOWN_PLACE and explain in "problem" in one short sentence.
@@ -325,6 +333,7 @@ export function parseAttractions(raw: unknown, city: string) {
     if (!name || !category || duration === null || cost === null || seen.has(name.toLowerCase())) continue
     seen.add(name.toLowerCase())
     const forMustVisit = text(a.forMustVisit, 80)
+    const forInterest = text(a.forInterest, 40)
     activities.push({
       name,
       category,
@@ -333,6 +342,7 @@ export function parseAttractions(raw: unknown, city: string) {
       costPerPersonUsd: Math.round(cost),
       ...(a.outdoor === true ? { weatherDependent: true } : {}),
       ...(forMustVisit ? { aliases: [forMustVisit] } : {}),
+      ...(forInterest ? { interest: forInterest } : {}),
     })
     if (activities.length === 40) break
   }

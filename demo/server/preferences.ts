@@ -5,6 +5,7 @@ import { findDestination, findOrigin, MAX_PLACE_LENGTH } from '../src/lib/places
 import type {
   ActivityCategory,
   BudgetStyle,
+  FixedEvent,
   FlightClass,
   PacePreference,
   TravelerProfile,
@@ -64,6 +65,22 @@ export function parsePreferences(body: unknown, now: Date = new Date()): ParseRe
   if (!interests) errors.interests = 'Unknown category.'
   if (!avoidActivities) errors.avoidActivities = 'Unknown category.'
 
+  const customRaw = body.customInterests ?? []
+  let customInterests: string[] = []
+  if (!Array.isArray(customRaw) || !customRaw.every((c) => typeof c === 'string')) errors.customInterests = 'Expected a list of interests.'
+  else customInterests = [...new Set(customRaw.map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean))]
+
+  const eventsRaw = body.fixedEvents ?? []
+  let fixedEvents: FixedEvent[] = []
+  if (!Array.isArray(eventsRaw) || !eventsRaw.every(isObject)) errors.fixedEvents = 'Expected a list of events.'
+  else {
+    fixedEvents = eventsRaw.map((e) => {
+      const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
+      const location = str(e.location)
+      return { title: str(e.title), date: str(e.date), start: str(e.start), end: str(e.end), ...(location ? { location } : {}) }
+    })
+  }
+
   const mustVisitRaw = body.mustVisit ?? []
   let mustVisit: string[] = []
   if (!Array.isArray(mustVisitRaw) || !mustVisitRaw.every((m) => typeof m === 'string')) {
@@ -90,6 +107,8 @@ export function parsePreferences(body: unknown, now: Date = new Date()): ParseRe
     interests: interests!,
     avoidActivities: avoidActivities!,
     mustVisit,
+    ...(customInterests.length ? { customInterests } : {}),
+    ...(fixedEvents.length ? { fixedEvents } : {}),
   }
   const rules = validatePreferences(value, now)
   if (Object.keys(rules).length > 0) return { ok: false, errors: rules as Record<string, string> }

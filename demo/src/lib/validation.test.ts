@@ -82,3 +82,28 @@ describe('date helpers', () => {
     expect(labelCategory('UNKNOWN')).toBe('UNKNOWN')
   })
 })
+
+describe('own interests and fixed events', () => {
+  const wedding = { title: 'Wedding', date: '2027-03-17', start: '18:00', end: '23:30', location: 'Masia' }
+
+  it('accepts own interests and a fixed event inside the trip', () => {
+    expect(validatePreferences({ ...valid, customInterests: ['jazz', 'street art'], fixedEvents: [wedding] }, NOW)).toEqual({})
+  })
+
+  it('limits own interests', () => {
+    expect(validatePreferences({ ...valid, customInterests: Array(7).fill('x') }, NOW).customInterests).toMatch(/at most 6/)
+    expect(validatePreferences({ ...valid, customInterests: ['x'.repeat(41)] }, NOW).customInterests).toMatch(/1 to 40/)
+  })
+
+  it('explains each kind of bad event', () => {
+    const e = (patch: object) => validatePreferences({ ...valid, fixedEvents: [{ ...wedding, ...patch }] }, NOW).fixedEvents
+    expect(e({ title: ' ' })).toMatch(/give it a name/)
+    expect(e({ date: '2027-03-25' })).toMatch(/outside your trip/)
+    expect(e({ date: '' })).toMatch(/choose the date/)
+    expect(e({ start: '' })).toMatch(/start and end time/)
+    expect(e({ end: '17:00' })).toMatch(/after the start/)
+    const clash = validatePreferences({ ...valid, fixedEvents: [wedding, { ...wedding, title: 'Party', start: '22:00', end: '23:45' }] }, NOW)
+    expect(clash.fixedEvents).toMatch(/overlap/)
+    expect(validatePreferences({ ...valid, fixedEvents: Array(6).fill(wedding) }, NOW).fixedEvents).toMatch(/at most 5/)
+  })
+})
