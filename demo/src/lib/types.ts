@@ -85,6 +85,18 @@ export interface Activity {
   aliases?: string[]
   /** The user's own interest this activity was found for (one of customInterests), if any. */
   interest?: string
+  /** Set when tickets or a reservation should be booked in advance: a short tip on how. */
+  bookAhead?: string
+}
+
+export type ChecklistKind = 'FLIGHT' | 'HOTEL' | 'TICKETS' | 'EVENT' | 'CHECK' | 'DOCUMENTS'
+
+/** One thing to book or check before the trip. */
+export interface ChecklistItem {
+  kind: ChecklistKind
+  title: string
+  detail: string
+  when: string
 }
 
 export interface ScheduledActivity {
@@ -184,4 +196,6 @@ export interface FinalTripPlan {
   replanCycles: number
   /** 'ai': flights, hotels and attractions were researched by the AI agents (estimates). Missing on older plans = sample data. */
   dataSource?: 'ai' | 'sample'
+  /** Things to book or check before the trip. Missing on older plans. */
+  checklist?: ChecklistItem[]
 }

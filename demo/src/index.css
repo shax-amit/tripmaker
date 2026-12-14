@@ -1329,3 +1329,75 @@ button.link.muted-link {
     transition: none !important;
   }
 }
+
+/* ---------- book before you go ---------- */
+.small {
+  font-size: 0.8125rem;
+}
+
+.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+
+.check-item label {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.check-item input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--lagoon);
+  flex-shrink: 0;
+}
+
+.check-body {
+  display: grid;
+  gap: 3px;
+}
+
+.check-title {
+  font-weight: 700;
+}
+
+.check-kind {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--lagoon-soft);
+  color: var(--lagoon);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.check-check .check-kind {
+  background: var(--saffron-soft);
+  color: var(--saffron);
+}
+
+.check-detail {
+  font-size: 0.875rem;
+}
+
+.check-when {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.check-item.is-done .check-title,
+.check-item.is-done .check-detail {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+

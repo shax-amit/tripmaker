@@ -248,3 +248,23 @@ describe('fixed events and own interests', () => {
     expect(names).toContain('Jamboree jazz club')
   })
 })
+
+describe('checklist: what to book before you go', () => {
+  it('lists flights, hotel, timed tickets, fixed events and documents', () => {
+    const plan = planTrip({
+      ...prefs,
+      mustVisit: ['Sagrada'],
+      budgetCeilingUsd: 20000,
+      fixedEvents: [{ title: 'Wedding', date: '2027-03-17', start: '18:00', end: '23:00', location: 'Masia' }],
+    })
+    const kinds = plan.checklist!.map((c) => c.kind)
+    expect(kinds.slice(0, 2)).toEqual(['FLIGHT', 'HOTEL'])
+    expect(kinds).toContain('EVENT')
+    expect(kinds.at(-1)).toBe('DOCUMENTS')
+    const tickets = plan.checklist!.find((c) => c.title === 'Tickets: Sagrada Família')
+    expect(tickets?.detail).toMatch(/Timed-entry tickets/)
+    expect(plan.checklist!.find((c) => c.kind === 'EVENT')?.detail).toMatch(/to Masia and back/)
+    expect(plan.checklist!.find((c) => c.kind === 'FLIGHT')?.detail).not.toMatch(/AI agents/) // sample data: no AI disclaimer
+    expect(plan.events.some((e) => /things to book or check/.test(e.message))).toBe(true)
+  })
+})

@@ -17,6 +17,7 @@ import type {
   ConflictEntry,
   DailyPlan,
   FinalTripPlan,
+  ChecklistItem,
   FixedEvent,
   FlightOption,
   HotelOption,
@@ -548,6 +549,8 @@ export function planTrip(
     log('Budget', `Within budget, but only ${usd(budget.remainingBudgetUsd)} left (under 5%).`, 'warn')
   }
   if (route.unscheduledMustVisit.length) qualityFlags.push('UNSCHEDULED_MUST_VISIT')
+  const checklist = buildChecklist(prefs, dest, outbound, inbound, hotel, route.days, opts.dataSource === 'ai')
+  log('Orchestrator', `Prepared a list of ${checklist.length} things to book or check before you go.`)
   log('Orchestrator', 'Assembled the final trip plan.', 'ok')
 
   return {
@@ -566,7 +569,73 @@ export function planTrip(
     events,
     replanCycles: cycle,
     dataSource: opts.dataSource ?? 'sample',
+    checklist,
   }
+}
+
+const shortDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** What the traveler has to book or check before the trip, in the order to do it. */
+export function buildChecklist(
+  prefs: UserPreferences,
+  dest: Destination,
+  outbound: FlightOption,
+  inbound: FlightOption,
+  hotel: HotelOption,
+  days: DailyPlan[],
+  estimated: boolean,
+): ChecklistItem[] {
+  const confirm = estimated ? ' These are typical options found by the AI agents: confirm the exact flight, times and price when you book.' : ''
+  const items: ChecklistItem[] = [
+    {
+      kind: 'FLIGHT',
+      title: 'Book your flights',
+      detail:
+        `${outbound.carrier} ${outbound.flightNumber} on ${shortDate(prefs.departureDate)} (${outbound.departTime} → ${outbound.arriveTime}), ` +
+        `back with ${inbound.carrier} ${inbound.flightNumber} on ${shortDate(prefs.returnDate)} (${inbound.departTime}), for ${prefs.numTravelers}.${confirm}`,
+      when: 'Now: fares usually rise closer to the date',
+    },
+    {
+      kind: 'HOTEL',
+      title: `Reserve ${hotel.name}`,
+      detail: `${hotel.numNights} nights from ${shortDate(prefs.departureDate)}, in ${hotel.district}. Check the free-cancellation terms.${
+        estimated ? ' The rate is an estimate.' : ''
+      }`,
+      when: 'Now',
+    },
+  ]
+  for (const d of days) {
+    for (const a of d.activities) {
+      if (!a.activity.bookAhead) continue
+      items.push({
+        kind: 'TICKETS',
+        title: `Tickets: ${a.activity.name}`,
+        detail: `Day ${d.dayNumber}, ${shortDate(d.date)} at ${a.start}, for ${prefs.numTravelers}. ${a.activity.bookAhead}`,
+        when: '1–2 weeks before',
+      })
+    }
+  }
+  for (const e of prefs.fixedEvents ?? []) {
+    items.push({
+      kind: 'EVENT',
+      title: `Plan your way to “${e.title}”`,
+      detail: `${shortDate(e.date)}, ${e.start}–${e.end}. Arrange transport from ${hotel.district} to ${e.location || 'the venue'} and back.`,
+      when: 'A few days before',
+    })
+  }
+  for (const c of dest.toCheck ?? []) {
+    items.push({ kind: 'CHECK', title: `Check: ${c.item}`, detail: c.how, when: 'Before you plan it in' })
+  }
+  if (dest.country) {
+    items.push({
+      kind: 'DOCUMENTS',
+      title: `Passport and entry rules for ${dest.country}`,
+      detail: 'Entry and visa rules depend on your passport. Check the official government travel site, and consider travel insurance.',
+      when: 'Now',
+    })
+  }
+  return items
 }
 
 /**

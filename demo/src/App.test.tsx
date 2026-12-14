@@ -56,6 +56,19 @@ describe('App (client-side demo)', () => {
     expect(screen.queryByRole('heading', { name: 'Agents at work' })).not.toBeInTheDocument()
   })
 
+  it('ends the plan with a checklist of things to book, which can be ticked off', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /Couple in Barcelona/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the plan' }))
+    const list = screen.getByRole('region', { name: 'Book before you go' })
+    expect(within(list).getByText('Book your flights')).toBeInTheDocument()
+    expect(within(list).getByText('Tickets: Sagrada Família')).toBeInTheDocument()
+    const first = within(list).getAllByRole('checkbox')[0]
+    fireEvent.click(first)
+    expect(first).toBeChecked()
+    expect(within(list).getByText(/^1 of \d+ done/)).toBeInTheDocument()
+  })
+
   it('starts with no must-see places', () => {
     render(<App />)
     expect(screen.getByLabelText('Must see (comma separated)')).toHaveValue('')

@@ -43,6 +43,8 @@ export interface Destination {
   activities: Activity[]
   meals: { name: string; cuisine: string; costPerPersonUsd: number }[]
   localTransportPerPersonPerDayUsd: number
+  /** Things the user must check themselves (for example dated events the agents cannot verify). */
+  toCheck?: { item: string; how: string }[]
 }
 
 export const ORIGIN_UTC_OFFSET: Record<string, number> = { TLV: 2, JFK: -5, LHR: 0 }
@@ -96,8 +98,8 @@ export const DESTINATIONS: Destination[] = [
       ],
     },
     activities: [
-      { name: 'Sagrada Família', category: 'HISTORICAL', district: 'Eixample', durationMinutes: 120, costPerPersonUsd: 36 },
-      { name: 'Casa Batlló', category: 'MUSEUM', district: 'Eixample', durationMinutes: 90, costPerPersonUsd: 39 },
+      { name: 'Sagrada Família', category: 'HISTORICAL', district: 'Eixample', durationMinutes: 120, costPerPersonUsd: 36, bookAhead: 'Timed-entry tickets often sell out. Book on the official site.' },
+      { name: 'Casa Batlló', category: 'MUSEUM', district: 'Eixample', durationMinutes: 90, costPerPersonUsd: 39, bookAhead: 'Book a timed ticket online to skip the queue.' },
       { name: 'Passeig de Gràcia walk', category: 'SHOPPING', district: 'Eixample', durationMinutes: 90, costPerPersonUsd: 0 },
       { name: 'Gothic Quarter walking tour', category: 'HISTORICAL', district: 'Gothic Quarter', durationMinutes: 120, costPerPersonUsd: 0 },
       { name: 'Picasso Museum', category: 'MUSEUM', district: 'Gothic Quarter', durationMinutes: 120, costPerPersonUsd: 15 },
@@ -161,10 +163,10 @@ export const DESTINATIONS: Destination[] = [
       ],
     },
     activities: [
-      { name: 'Colosseum & Roman Forum', category: 'HISTORICAL', district: 'Monti', durationMinutes: 180, costPerPersonUsd: 20 },
+      { name: 'Colosseum & Roman Forum', category: 'HISTORICAL', district: 'Monti', durationMinutes: 180, costPerPersonUsd: 20, bookAhead: 'Timed tickets are required and sell out. Book on the official site.' },
       { name: 'Palatine Hill', category: 'HISTORICAL', district: 'Monti', durationMinutes: 90, costPerPersonUsd: 0 },
       { name: 'Monti vintage shops', category: 'SHOPPING', district: 'Monti', durationMinutes: 90, costPerPersonUsd: 0 },
-      { name: 'Vatican Museums & Sistine Chapel', category: 'MUSEUM', district: 'Vatican', durationMinutes: 210, costPerPersonUsd: 23 },
+      { name: 'Vatican Museums & Sistine Chapel', category: 'MUSEUM', district: 'Vatican', durationMinutes: 210, costPerPersonUsd: 23, bookAhead: 'Book a timed ticket online; queues without one are long.' },
       { name: 'St. Peter’s Basilica dome climb', category: 'ADVENTURE', district: 'Vatican', durationMinutes: 90, costPerPersonUsd: 11 },
       { name: 'Castel Sant’Angelo', category: 'HISTORICAL', district: 'Vatican', durationMinutes: 90, costPerPersonUsd: 17 },
       { name: 'Pantheon', category: 'HISTORICAL', district: 'Centro Storico', durationMinutes: 45, costPerPersonUsd: 5 },
@@ -173,7 +175,7 @@ export const DESTINATIONS: Destination[] = [
       { name: 'Trastevere evening stroll', category: 'NIGHTLIFE', district: 'Trastevere', durationMinutes: 120, costPerPersonUsd: 0 },
       { name: 'Janiculum Hill viewpoint', category: 'NATURE', district: 'Trastevere', durationMinutes: 60, costPerPersonUsd: 0, weatherDependent: true },
       { name: 'Villa Borghese gardens', category: 'NATURE', district: 'Borghese', durationMinutes: 120, costPerPersonUsd: 0, weatherDependent: true },
-      { name: 'Galleria Borghese', category: 'MUSEUM', district: 'Borghese', durationMinutes: 120, costPerPersonUsd: 24 },
+      { name: 'Galleria Borghese', category: 'MUSEUM', district: 'Borghese', durationMinutes: 120, costPerPersonUsd: 24, bookAhead: 'Entry is only with a reserved time slot. Book ahead.' },
     ],
     meals: [
       { name: 'Da Enzo al 29', cuisine: 'Roman trattoria', costPerPersonUsd: 35 },
@@ -224,10 +226,10 @@ export const DESTINATIONS: Destination[] = [
       ],
     },
     activities: [
-      { name: 'Louvre Museum', category: 'MUSEUM', district: 'Louvre', durationMinutes: 210, costPerPersonUsd: 24 },
+      { name: 'Louvre Museum', category: 'MUSEUM', district: 'Louvre', durationMinutes: 210, costPerPersonUsd: 24, bookAhead: 'Reserve a timed entry slot online.' },
       { name: 'Tuileries Garden', category: 'NATURE', district: 'Louvre', durationMinutes: 60, costPerPersonUsd: 0, weatherDependent: true },
       { name: 'Musée de l’Orangerie', category: 'MUSEUM', district: 'Louvre', durationMinutes: 90, costPerPersonUsd: 14 },
-      { name: 'Eiffel Tower summit', category: 'ADVENTURE', district: 'Eiffel', durationMinutes: 120, costPerPersonUsd: 38 },
+      { name: 'Eiffel Tower summit', category: 'ADVENTURE', district: 'Eiffel', durationMinutes: 120, costPerPersonUsd: 38, bookAhead: 'Summit tickets sell out. Book on the official site.' },
       { name: 'Seine river cruise', category: 'NIGHTLIFE', district: 'Eiffel', durationMinutes: 75, costPerPersonUsd: 20 },
       { name: 'Musée d’Orsay', category: 'MUSEUM', district: 'Saint-Germain', durationMinutes: 150, costPerPersonUsd: 18 },
       { name: 'Saint-Germain bistros', category: 'FOOD_DRINK', district: 'Saint-Germain', durationMinutes: 120, costPerPersonUsd: 40 },

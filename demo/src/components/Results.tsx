@@ -1,4 +1,5 @@
-import type { BudgetLineItem, DailyPlan, FinalTripPlan, FlightOption, ScheduledActivity } from '../lib/types'
+import { useState } from 'react'
+import type { BudgetLineItem, ChecklistItem, DailyPlan, FinalTripPlan, FlightOption, ScheduledActivity } from '../lib/types'
 import { labelCategory } from '../lib/validation'
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
@@ -61,6 +62,7 @@ export function Results({ plan }: { plan: FinalTripPlan }) {
 
       <section className="block" aria-labelledby="flights-title">
         <h3 id="flights-title">Flights</h3>
+        {plan.dataSource === 'ai' && <p className="muted small">Typical options found by the AI agents. Confirm the exact flight, times and price when you book.</p>}
         <FlightRow label="Out" date={p.departureDate} f={plan.outbound} />
         <FlightRow label="Back" date={p.returnDate} f={plan.inbound} />
       </section>
@@ -118,7 +120,54 @@ export function Results({ plan }: { plan: FinalTripPlan }) {
           </ul>
         )}
       </section>
+
+      {plan.checklist && plan.checklist.length > 0 && <Checklist items={plan.checklist} />}
     </article>
+  )
+}
+
+const KIND_LABEL: Record<ChecklistItem['kind'], string> = {
+  FLIGHT: 'Flights',
+  HOTEL: 'Stay',
+  TICKETS: 'Tickets',
+  EVENT: 'Your event',
+  CHECK: 'Check first',
+  DOCUMENTS: 'Documents',
+}
+
+function Checklist({ items }: { items: ChecklistItem[] }) {
+  const [done, setDone] = useState<Set<number>>(() => new Set())
+  const toggle = (i: number) =>
+    setDone((prev) => {
+      const next = new Set(prev)
+      if (next.has(i)) next.delete(i)
+      else next.add(i)
+      return next
+    })
+  return (
+    <section className="block" aria-labelledby="checklist-title">
+      <h3 id="checklist-title">Book before you go</h3>
+      <p className="muted small">
+        {done.size} of {items.length} done. Tick items off as you book them.
+      </p>
+      <ul className="checklist">
+        {items.map((it, i) => (
+          <li key={`${it.kind}-${i}`} className={`check-item check-${it.kind.toLowerCase()}${done.has(i) ? ' is-done' : ''}`}>
+            <label>
+              <input type="checkbox" checked={done.has(i)} onChange={() => toggle(i)} />
+              <span className="check-body">
+                <span className="check-title">
+                  {it.title}
+                  <span className="check-kind">{KIND_LABEL[it.kind]}</span>
+                </span>
+                <span className="check-detail">{it.detail}</span>
+                <span className="check-when">{it.when}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

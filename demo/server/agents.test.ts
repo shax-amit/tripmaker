@@ -169,3 +169,61 @@ describe('createResearch (production wiring)', () => {
     expect(researchErrorMessage(new TypeError('fetch failed'))).toBe('The AI agents could not finish planning. Please try again.')
   })
 })
+
+describe('accuracy: no invented dated events, booking hints', () => {
+  const withActs = (acts: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
+    ...TOKYO_ANSWERS.submit_attractions,
+    activities: [...TOKYO_ANSWERS.submit_attractions.activities, ...acts],
+    ...extra,
+  })
+
+  it('never schedules dated events: they become things to check', () => {
+    const at = parseAttractions(
+      withActs(
+        [
+          { name: 'FC Tokyo vs Kashima Antlers', category: 'ADVENTURE', district: 'Chofu', durationMinutes: 150, costPerPersonUsd: 40, outdoor: true },
+          { name: 'Sumo tournament', category: 'ADVENTURE', district: 'Ryogoku', durationMinutes: 240, costPerPersonUsd: 60, outdoor: false },
+          { name: 'Winter light show', category: 'NIGHTLIFE', district: 'Roppongi', durationMinutes: 60, costPerPersonUsd: 0, outdoor: true, dependsOnDate: true },
+        ],
+        { toCheck: [{ item: 'J.League home matches', how: 'The official J.League fixture list.' }, { item: 'bad' }] },
+      ),
+      'Tokyo',
+    )
+    const names = at.activities.map((a) => a.name)
+    expect(names).not.toContain('FC Tokyo vs Kashima Antlers')
+    expect(names).not.toContain('Sumo tournament')
+    expect(names).not.toContain('Winter light show')
+    expect(at.toCheck.map((c) => c.item)).toEqual(['FC Tokyo vs Kashima Antlers', 'Sumo tournament', 'Winter light show', 'J.League home matches'])
+  })
+
+  it('keeps booking tips for places that need tickets', () => {
+    const at = parseAttractions(
+      withActs([
+        { name: 'Ghibli Museum', category: 'MUSEUM', district: 'Mitaka', durationMinutes: 120, costPerPersonUsd: 7, outdoor: false, bookAhead: true, bookingTip: 'Tickets go on sale monthly; book early.' },
+        { name: 'Shinjuku Gyoen', category: 'NATURE', district: 'Shinjuku', durationMinutes: 90, costPerPersonUsd: 4, outdoor: true, bookAhead: true },
+      ]),
+      'Tokyo',
+    )
+    expect(at.activities.find((a) => a.name === 'Ghibli Museum')?.bookAhead).toBe('Tickets go on sale monthly; book early.')
+    expect(at.activities.find((a) => a.name === 'Shinjuku Gyoen')?.bookAhead).toBe('Book tickets in advance.')
+    expect(at.activities.find((a) => a.name === 'Senso-ji Temple')?.bookAhead).toBeUndefined()
+  })
+
+  it('tells the agents the accuracy rules', async () => {
+    const llm = fakeLlm()
+    await researchTrip({ ...prefs, customInterests: ['football'] }, llm)
+    const prompt = llm.calls.find((c) => c.tool === 'submit_attractions')!.prompt
+    expect(prompt).toMatch(/stadium tour/)
+    expect(prompt).toMatch(/toCheck/)
+  })
+
+  it('carries the items to check into the plan’s checklist', async () => {
+    const answers = { ...TOKYO_ANSWERS, submit_attractions: withActs([], { toCheck: [{ item: 'J.League home matches', how: 'The official J.League fixture list.' }] }) }
+    const { world, events } = await researchTrip(prefs, fakeLlm(answers))
+    const plan = planTrip(prefs, world, { dataSource: 'ai', priorEvents: events })
+    const check = plan.checklist!.find((c) => c.kind === 'CHECK')
+    expect(check?.title).toBe('Check: J.League home matches')
+    expect(plan.checklist!.find((c) => c.kind === 'FLIGHT')?.detail).toMatch(/confirm the exact flight/)
+    expect(plan.checklist!.find((c) => c.kind === 'DOCUMENTS')?.title).toMatch(/Japan/)
+  })
+})
