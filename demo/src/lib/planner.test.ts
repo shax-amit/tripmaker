@@ -199,3 +199,52 @@ describe('realism rules', () => {
     }
   })
 })
+
+describe('fixed events and own interests', () => {
+  const base = { ...prefs, mustVisit: [], pacePreference: 'PACKED' as const, budgetCeilingUsd: 20000 }
+  const wedding = { title: 'Wedding', date: '2027-03-17', start: '17:00', end: '23:30', location: 'Masia' }
+
+  it('keeps the event’s time free, shows it on its day, and skips dinner that evening', () => {
+    const plan = planTrip({ ...base, fixedEvents: [wedding] })
+    const day = plan.days.find((d) => d.date === wedding.date)!
+    expect(day.fixedEvents).toEqual([wedding])
+    const blockedFrom = toMinutes(wedding.start) - 60
+    const blockedTo = toMinutes(wedding.end) + 30
+    for (const a of day.activities) expect(toMinutes(a.end) <= blockedFrom || toMinutes(a.start) >= blockedTo).toBe(true)
+    expect(day.meals.map((m) => m.type)).toEqual(['LUNCH'])
+    expect(plan.events.some((e) => /Fixed event: Wedding/.test(e.message))).toBe(true)
+  })
+
+  it('moves an activity past a blocked time instead of overlapping it', () => {
+    const act = { name: 'Museum', category: 'MUSEUM' as const, district: 'X', durationMinutes: 120, costPerPersonUsd: 0 }
+    const { scheduled } = scheduleDay([act], 9 * 60, 23 * 60, new Set(), [{ start: 9 * 60, end: 11 * 60 }])
+    expect(scheduled[0].start).toBe('11:00')
+  })
+
+  it('picks a flight that lands in time for an event on the first day', () => {
+    const plan = planTrip({ ...base, departureDate: '2027-03-15', fixedEvents: [{ ...wedding, date: '2027-03-15', start: '18:00' }] })
+    expect(toMinutes(plan.outbound.arriveTime) + 120).toBeLessThanOrEqual(18 * 60)
+    expect(plan.conflicts.some((c) => c.id === 'EVENT-ARRIVAL')).toBe(false)
+  })
+
+  it('reports an event no flight can reach in time', () => {
+    const plan = planTrip({ ...base, fixedEvents: [{ ...wedding, date: '2027-03-15', start: '08:00', end: '09:00' }] })
+    const c = plan.conflicts.find((x) => x.id === 'EVENT-ARRIVAL')
+    expect(c?.status).toBe('UNRESOLVED')
+  })
+
+  it('picks a return flight after an event on the last day', () => {
+    const plan = planTrip({ ...base, fixedEvents: [{ ...wedding, date: '2027-03-20', start: '10:00', end: '13:00' }] })
+    expect(toMinutes(plan.inbound.departTime) - 180).toBeGreaterThanOrEqual(13 * 60)
+  })
+
+  it('favours activities found for the user’s own interests', () => {
+    const world = {
+      origin: { code: 'TLV', city: 'Tel Aviv', utcOffsetHours: 2 },
+      dest: { ...bcn, activities: [...bcn.activities, { name: 'Jamboree jazz club', category: 'NIGHTLIFE' as const, district: 'Gothic Quarter', durationMinutes: 120, costPerPersonUsd: 20, interest: 'Jazz' }] },
+    }
+    const plan = planTrip({ ...prefs, mustVisit: [], customInterests: ['jazz'], budgetCeilingUsd: 20000 }, world)
+    const names = plan.days.flatMap((d) => d.activities.map((a) => a.activity.name))
+    expect(names).toContain('Jamboree jazz club')
+  })
+})

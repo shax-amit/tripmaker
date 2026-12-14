@@ -1,8 +1,16 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { MAX_PLACE_LENGTH } from '../lib/places'
-import type { ActivityCategory, BudgetStyle, FlightClass, PacePreference, TravelerProfile, UserPreferences } from '../lib/types'
-import { labelCategory, validatePreferences } from '../lib/validation'
+import type { ActivityCategory, BudgetStyle, FixedEvent, FlightClass, PacePreference, TravelerProfile, UserPreferences } from '../lib/types'
+import {
+  labelCategory,
+  MAX_CUSTOM_INTERESTS,
+  MAX_EVENT_LOCATION,
+  MAX_EVENT_TITLE,
+  MAX_FIXED_EVENTS,
+  MAX_INTEREST_LENGTH,
+  validatePreferences,
+} from '../lib/validation'
 import type { FieldErrors } from '../lib/validation'
 
 const CATEGORIES: ActivityCategory[] = ['MUSEUM', 'HISTORICAL', 'NATURE', 'FOOD_DRINK', 'NIGHTLIFE', 'SHOPPING', 'ADVENTURE', 'BEACH']
@@ -48,7 +56,26 @@ export function TripForm({ value, onChange, onSubmit, busy }: Props) {
     setMustVisitText(value.mustVisit.join(', '))
   }
 
+  const [interestText, setInterestText] = useState('')
   const set = <K extends keyof UserPreferences>(key: K, v: UserPreferences[K]) => onChange({ ...value, [key]: v })
+
+  const custom = value.customInterests ?? []
+  const addInterest = () => {
+    const t = interestText.replace(/\s+/g, ' ').trim().slice(0, MAX_INTEREST_LENGTH)
+    if (t && !custom.some((c) => c.toLowerCase() === t.toLowerCase()) && custom.length < MAX_CUSTOM_INTERESTS) {
+      set('customInterests', [...custom, t])
+    }
+    setInterestText('')
+  }
+
+  const events = value.fixedEvents ?? []
+  const setEvent = (i: number, patch: Partial<FixedEvent>) =>
+    set(
+      'fixedEvents',
+      events.map((e, j) => (j === i ? { ...e, ...patch } : e)),
+    )
+  const addEvent = () =>
+    set('fixedEvents', [...events, { title: '', date: value.departureDate, start: '18:00', end: '23:00', location: '' }])
   const toggle = (key: 'interests' | 'avoidActivities', c: ActivityCategory) =>
     set(key, value[key].includes(c) ? value[key].filter((x) => x !== c) : [...value[key], c])
 
@@ -199,7 +226,41 @@ export function TripForm({ value, onChange, onSubmit, busy }: Props) {
               {labelCategory(c)}
             </button>
           ))}
+          {custom.map((c) => (
+            <button
+              type="button"
+              key={`custom-${c}`}
+              aria-pressed="true"
+              className="chip-custom"
+              aria-label={`Remove ${c}`}
+              onClick={() => set('customInterests', custom.filter((x) => x !== c))}
+            >
+              {c} <span aria-hidden="true">×</span>
+            </button>
+          ))}
         </div>
+        {custom.length < MAX_CUSTOM_INTERESTS && (
+          <div className="add-row">
+            <input
+              type="text"
+              aria-label="Your own interest"
+              placeholder="Add your own, e.g. jazz, street art"
+              maxLength={MAX_INTEREST_LENGTH}
+              value={interestText}
+              onChange={(e) => setInterestText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  addInterest()
+                }
+              }}
+            />
+            <button type="button" className="add-btn" onClick={addInterest} disabled={!interestText.trim()}>
+              Add
+            </button>
+          </div>
+        )}
+        {err('customInterests')}
       </fieldset>
 
       <fieldset className="field">
@@ -216,8 +277,48 @@ export function TripForm({ value, onChange, onSubmit, busy }: Props) {
 
       <label className="field">
         <span>Must see (comma separated)</span>
-        <input type="text" value={mustVisitText} placeholder="Sagrada Família, Park Güell" onChange={(e) => setMustVisitText(e.target.value)} />
+        <input type="text" value={mustVisitText} placeholder="Optional. Places you must see" onChange={(e) => setMustVisitText(e.target.value)} />
       </label>
+
+      <fieldset className="field events">
+        <legend>Fixed plans</legend>
+        <p className="hint">Already booked something, like a wedding or a concert? Add it and the agents plan the trip around it.</p>
+        {events.map((e, i) => (
+          <div className="event-card" key={i} role="group" aria-label={`Fixed event ${i + 1}`}>
+            <label className="field">
+              <span>What</span>
+              <input type="text" value={e.title} placeholder="e.g. Dana and Yoni’s wedding" maxLength={MAX_EVENT_TITLE} onChange={(ev) => setEvent(i, { title: ev.target.value })} />
+            </label>
+            <label className="field">
+              <span>Date</span>
+              <input type="date" value={e.date} min={value.departureDate} max={value.returnDate} onChange={(ev) => setEvent(i, { date: ev.target.value })} />
+            </label>
+            <div className="row-2">
+              <label className="field">
+                <span>From</span>
+                <input type="time" value={e.start} onChange={(ev) => setEvent(i, { start: ev.target.value })} />
+              </label>
+              <label className="field">
+                <span>Until</span>
+                <input type="time" value={e.end} onChange={(ev) => setEvent(i, { end: ev.target.value })} />
+              </label>
+            </div>
+            <label className="field">
+              <span>Where (optional)</span>
+              <input type="text" value={e.location ?? ''} placeholder="Venue or address" maxLength={MAX_EVENT_LOCATION} onChange={(ev) => setEvent(i, { location: ev.target.value })} />
+            </label>
+            <button type="button" className="link muted-link" onClick={() => set('fixedEvents', events.filter((_, j) => j !== i))}>
+              Remove this event
+            </button>
+          </div>
+        ))}
+        {events.length < MAX_FIXED_EVENTS && (
+          <button type="button" className="add-btn" onClick={addEvent}>
+            + Add a fixed event
+          </button>
+        )}
+        {err('fixedEvents')}
+      </fieldset>
 
       <button className="primary" type="submit" disabled={busy}>
         {busy ? 'Planning…' : 'Plan my trip'}

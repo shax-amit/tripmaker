@@ -35,6 +35,23 @@ describe('AI agents: research', () => {
     expect(events.some((e) => e.tone === 'warn' && /estimates/.test(e.message))).toBe(true)
   })
 
+  it('tells the agents about own interests and fixed events, and keeps the interest on activities', async () => {
+    const p = {
+      ...prefs,
+      customInterests: ['jazz'],
+      fixedEvents: [{ title: 'Wedding', date: '2027-03-18', start: '18:00', end: '23:00', location: 'Happo-en' }],
+    }
+    const answers = structuredClone(TOKYO_ANSWERS) as unknown as { submit_attractions: { activities: Record<string, unknown>[] } }
+    answers.submit_attractions.activities[5].forInterest = 'jazz'
+    const llm = fakeLlm(answers)
+    const { world } = await researchTrip(p, llm)
+    for (const c of llm.calls) {
+      expect(c.prompt).toContain('Own interests: jazz')
+      expect(c.prompt).toContain('Wedding on 2027-03-18 18:00–23:00 at Happo-en')
+    }
+    expect(world.dest.activities.find((a) => a.name === 'Shibuya izakaya evening')?.interest).toBe('jazz')
+  })
+
   it('passes the request to the model as data, including the user’s own wording', async () => {
     const llm = fakeLlm()
     await researchTrip(prefs, llm)

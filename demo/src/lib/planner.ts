@@ -17,6 +17,7 @@ import type {
   ConflictEntry,
   DailyPlan,
   FinalTripPlan,
+  FixedEvent,
   FlightOption,
   HotelOption,
   Meal,
@@ -149,12 +150,33 @@ function slotFor(startMin: number): TimeSlot {
   return 'EVENING'
 }
 
-/** Schedule activities back-to-back with transit gaps; returns what fits and what had to be dropped. */
+// ---------- fixed events ----------
+export const EVENT_LEAD_MINUTES = 60 // to get ready and travel to the event
+export const EVENT_TAIL_MINUTES = 30 // to leave it
+
+export interface Interval {
+  start: number
+  end: number
+}
+
+export const eventsOn = (prefs: UserPreferences, date: string): FixedEvent[] =>
+  (prefs.fixedEvents ?? []).filter((e) => e.date === date).sort((a, b) => a.start.localeCompare(b.start))
+
+/** The time an event takes out of the day, including getting there and back. */
+export const blockedBy = (e: FixedEvent): Interval => ({
+  start: toMinutes(e.start) - EVENT_LEAD_MINUTES,
+  end: toMinutes(e.end) + EVENT_TAIL_MINUTES,
+})
+
+const overlaps = (a: Interval, b: Interval) => a.start < b.end && b.start < a.end
+
+/** Schedule activities back-to-back with transit gaps, around blocked times; returns what fits and what was dropped. */
 export function scheduleDay(
   acts: Activity[],
   firstStart: number,
   dayEnd: number,
   mustVisit: Set<string>,
+  blocked: Interval[] = [],
 ): { scheduled: ScheduledActivity[]; dropped: Activity[] } {
   const anchors = [9 * 60 + 30, 14 * 60, 19 * 60 + 30]
   const scheduled: ScheduledActivity[] = []
@@ -164,6 +186,11 @@ export function scheduleDay(
     const anchor = anchors.find((t) => t >= cursor) ?? cursor
     let start = i === 0 ? Math.max(firstStart, anchor) : Math.max(cursor, Math.min(anchor, cursor + 60))
     if (a.category === 'NIGHTLIFE') start = Math.max(start, EARLIEST_NIGHTLIFE_START)
+    // move past any fixed event it would run into
+    for (let hit = blocked.find((b) => overlaps(b, { start, end: start + a.durationMinutes })); hit; ) {
+      start = hit.end
+      hit = blocked.find((b) => overlaps(b, { start, end: start + a.durationMinutes }))
+    }
     const end = start + a.durationMinutes
     if (end > dayEnd || start > latestStart(a)) {
       dropped.push(a)
@@ -233,8 +260,12 @@ export function planRoutes(
   const pool = dest.activities.filter(
     (a) => mustVisitNames.has(a.name) || (!avoid.has(a.category) && !excluded.has(a.name)),
   )
+  const custom = new Set((prefs.customInterests ?? []).map((c) => c.trim().toLowerCase()))
   const score = (a: Activity) =>
-    (mustVisitNames.has(a.name) ? 100 : 0) + (prefs.interests.includes(a.category) ? 10 : 0) - a.costPerPersonUsd / 100
+    (mustVisitNames.has(a.name) ? 100 : 0) +
+    (prefs.interests.includes(a.category) ? 10 : 0) +
+    (a.interest && custom.has(a.interest.trim().toLowerCase()) ? 12 : 0) -
+    a.costPerPersonUsd / 100
 
   // geographic clustering: one district per full day, best districts first
   const byDistrict = new Map<string, Activity[]>()
@@ -284,6 +315,11 @@ export function planRoutes(
       count = dayEnd - firstStart >= 90 ? 1 : 0
     }
 
+    const dayEvents = eventsOn(prefs, date)
+    const blocked = dayEvents.map(blockedBy)
+    const blockedMinutes = blocked.reduce((sum, b) => sum + Math.max(0, Math.min(b.end, dayEnd) - Math.max(b.start, firstStart)), 0)
+    if (blockedMinutes > 0) count = Math.max(0, count - Math.round(blockedMinutes / 180))
+
     const district = districts[districtIdx % Math.max(1, districts.length)] ?? dest.city
     let acts: Activity[] = []
     if (count > 0 && districts.length > 0) {
@@ -301,7 +337,7 @@ export function planRoutes(
     // longer activities first in the morning, nightlife last
     acts.sort((a, b) => Number(a.category === 'NIGHTLIFE') - Number(b.category === 'NIGHTLIFE'))
 
-    const { scheduled, dropped } = scheduleDay(acts, firstStart, dayEnd, mustVisitNames)
+    const { scheduled, dropped } = scheduleDay(acts, firstStart, dayEnd, mustVisitNames, blocked)
     for (const a of dropped) {
       used.delete(a.name)
       conflicts.push({
@@ -315,10 +351,17 @@ export function planRoutes(
       })
     }
 
+    // no restaurant meal while a fixed event covers lunch or dinner time (a wedding feeds its guests)
+    const busy = (from: number, to: number) => dayEvents.some((e) => overlaps({ start: toMinutes(e.start), end: toMinutes(e.end) }, { start: from, end: to }))
+    const lunchFree = !busy(12 * 60 + 30, 13 * 60 + 30)
+    const dinnerFree = !busy(19 * 60 + 30, 20 * 60 + 30)
     const meals: Meal[] = []
-    if (dayType === 'FULL_DAY') meals.push(nextMeal('LUNCH'), nextMeal('DINNER'))
-    if (dayType === 'ARRIVAL' && !outbound.arrivesNextDay) meals.push(nextMeal('DINNER'))
-    if (dayType === 'DEPARTURE' && toMinutes(inbound.departTime) >= 15 * 60) meals.push(nextMeal('LUNCH'))
+    if (dayType === 'FULL_DAY') {
+      if (lunchFree) meals.push(nextMeal('LUNCH'))
+      if (dinnerFree) meals.push(nextMeal('DINNER'))
+    }
+    if (dayType === 'ARRIVAL' && !outbound.arrivesNextDay && dinnerFree) meals.push(nextMeal('DINNER'))
+    if (dayType === 'DEPARTURE' && toMinutes(inbound.departTime) >= 15 * 60 && lunchFree) meals.push(nextMeal('LUNCH'))
 
     const t = prefs.numTravelers
     const activityCost = scheduled.reduce((s, x) => s + x.activity.costPerPersonUsd, 0) * t
@@ -340,6 +383,7 @@ export function planRoutes(
         touchesWeather && /rain/i.test(dest.weather)
           ? `${dest.weather}. Outdoor stops may need a backup plan.`
           : dest.weather,
+      ...(dayEvents.length ? { fixedEvents: dayEvents } : {}),
     })
   }
 
@@ -407,10 +451,19 @@ export function planTrip(
   log('Orchestrator', `Validated request: ${origin.city} → ${dest.city}, ${nights} nights, ${prefs.numTravelers} traveler(s), budget ${usd(prefs.budgetCeilingUsd)}.`)
   log('Orchestrator', 'Sent task packet to Flights & Hotels.')
 
-  const { outbound: outOpts, inbound: inOpts } = searchFlights(dest, origin, prefs.numTravelers, prefs.flightClass)
+  const ranked = searchFlights(dest, origin, prefs.numTravelers, prefs.flightClass)
+  log('Flights & Hotels', `Ranked ${ranked.outbound.length} outbound and ${ranked.inbound.length} return flights by price, duration and stops.`)
+
+  // Fixed events on the first or last day decide which flights are possible.
+  const timing = flightsForEvents(prefs, ranked.outbound, ranked.inbound)
+  const outOpts = timing.outbound
+  const inOpts = timing.inbound
+  for (const e of prefs.fixedEvents ?? []) {
+    log('Orchestrator', `Fixed event: ${e.title}, ${e.date} ${e.start}–${e.end}${e.location ? ` at ${e.location}` : ''}. Planning around it.`)
+  }
+  for (const n of timing.notes) log('Flights & Hotels', n, 'ok')
   let outbound = outOpts[0]
   let inbound = inOpts[0]
-  log('Flights & Hotels', `Ranked ${outOpts.length} outbound and ${inOpts.length} return flights by price, duration and stops.`)
   log('Flights & Hotels', `Picked ${outbound.flightNumber} out and ${inbound.flightNumber} back (${usd(outbound.totalPriceUsd + inbound.totalPriceUsd)} total).`, 'ok')
 
   let hotel = hotelFor(dest, prefs.budgetStyle, 0, nights)
@@ -424,7 +477,8 @@ export function planTrip(
     log('Attractions & Routes', `Could not schedule: ${route.unscheduledMustVisit.join(', ')}.`, 'warn')
   }
 
-  const conflicts: ConflictEntry[] = []
+  const conflicts: ConflictEntry[] = [...timing.conflicts]
+  for (const c of timing.conflicts) log('Orchestrator', c.description, 'error')
   let cycle = 0
   let budget = costsOf(prefs, outbound, inbound, hotel, route.days, cycle)
   log('Budget', `Audit: ${usd(budget.totalSpentUsd)} of ${usd(prefs.budgetCeilingUsd)}.`, budget.kind === 'violation' ? 'error' : 'ok')
@@ -513,6 +567,52 @@ export function planTrip(
     replanCycles: cycle,
     dataSource: opts.dataSource ?? 'sample',
   }
+}
+
+/**
+ * Keeps only the flights that work with the user's fixed events: land at least 2 hours before an event on
+ * the first day, leave at least 3 hours after an event on the last day. If none work, keeps all and reports it.
+ */
+export function flightsForEvents(prefs: UserPreferences, outbound: FlightOption[], inbound: FlightOption[]) {
+  const notes: string[] = []
+  const conflicts: ConflictEntry[] = []
+  const first = eventsOn(prefs, prefs.departureDate)[0]
+  const last = eventsOn(prefs, prefs.returnDate).at(-1)
+
+  let out = outbound
+  if (first) {
+    const ok = outbound.filter((f) => !f.arrivesNextDay && toMinutes(f.arriveTime) + 120 <= toMinutes(first.start))
+    if (ok.length === 0) {
+      conflicts.push({
+        id: 'EVENT-ARRIVAL',
+        type: 'TEMPORAL',
+        description: `No flight lands at least 2 hours before “${first.title}” (${first.start}) on the day you fly out.`,
+        resolution: 'Kept the best flight. Consider flying a day earlier.',
+        status: 'UNRESOLVED',
+      })
+    } else {
+      out = ok
+      if (ok[0].id !== outbound[0].id) notes.push(`Chose ${ok[0].flightNumber}, landing ${ok[0].arriveTime}, so you are in time for “${first.title}”.`)
+    }
+  }
+
+  let back = inbound
+  if (last) {
+    const ok = inbound.filter((f) => toMinutes(f.departTime) - 180 >= toMinutes(last.end))
+    if (ok.length === 0) {
+      conflicts.push({
+        id: 'EVENT-DEPARTURE',
+        type: 'TEMPORAL',
+        description: `No return flight leaves at least 3 hours after “${last.title}” ends (${last.end}).`,
+        resolution: 'Kept the best flight. Consider flying home a day later.',
+        status: 'UNRESOLVED',
+      })
+    } else {
+      back = ok
+      if (ok[0].id !== inbound[0].id) notes.push(`Chose the ${ok[0].departTime} flight home, after “${last.title}” ends.`)
+    }
+  }
+  return { outbound: out, inbound: back, notes, conflicts }
 }
 
 function cheapestId(opts: FlightOption[]): string {

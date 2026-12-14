@@ -256,6 +256,17 @@ describe('parsePreferences', () => {
     expect(tripTitle({ ...prefs(), originCode: 'tel aviv', destinationCode: 'Tokyo' })).toBe(`Tel Aviv to Tokyo, ${future(30)}`)
   })
 
+  it('accepts own interests and fixed events, cleaned up, and applies their rules', () => {
+    const wedding = { title: '  Wedding ', date: future(32), start: '18:00', end: '23:00', location: '', extra: 'ignored' }
+    const r = parsePreferences({ ...prefs(), customInterests: [' jazz ', 'jazz', ''], fixedEvents: [wedding] })
+    expect(r.ok && r.value.customInterests).toEqual(['jazz'])
+    expect(r.ok && r.value.fixedEvents).toEqual([{ title: 'Wedding', date: future(32), start: '18:00', end: '23:00' }])
+    const late = parsePreferences({ ...prefs(), fixedEvents: [{ ...wedding, date: future(60) }] })
+    expect(!late.ok && late.errors.fixedEvents).toMatch(/outside your trip/)
+    expect(parsePreferences({ ...prefs(), fixedEvents: 'wedding' }).ok).toBe(false)
+    expect(parsePreferences({ ...prefs(), customInterests: [1] }).ok).toBe(false)
+  })
+
   it('accepts any city as free text, cleaned up, and rejects blank or very long names', () => {
     const r = parsePreferences({ ...prefs(), originCode: '  Haifa\n', destinationCode: 'Kyoto   Japan' })
     expect(r.ok && [r.value.originCode, r.value.destinationCode]).toEqual(['Haifa', 'Kyoto Japan'])

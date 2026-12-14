@@ -26,7 +26,8 @@ function describeError(e: unknown): string {
 
 export default function App() {
   const auth = useAuth()
-  const [prefs, setPrefs] = useState<UserPreferences>(PRESETS[0].prefs)
+  // The form starts from the first example, but with no must-see places: those are the user's own choice.
+  const [prefs, setPrefs] = useState<UserPreferences>(() => ({ ...PRESETS[0].prefs(), mustVisit: [] }))
   const [plan, setPlan] = useState<FinalTripPlan | null>(null)
   const [savedTrip, setSavedTrip] = useState<Trip | null>(null)
   const [shown, setShown] = useState(0)

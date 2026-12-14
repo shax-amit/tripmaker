@@ -32,6 +32,18 @@ export interface UserPreferences {
   interests: ActivityCategory[]
   avoidActivities: ActivityCategory[]
   mustVisit: string[]
+  /** Interests the user typed in, beyond the fixed categories (e.g. "jazz", "street art"). Older trips: missing. */
+  customInterests?: string[]
+  /** Things already booked at a fixed time (e.g. a wedding), which the plan must work around. Older trips: missing. */
+  fixedEvents?: FixedEvent[]
+}
+
+export interface FixedEvent {
+  title: string
+  date: string // YYYY-MM-DD
+  start: string // HH:MM local time at the destination
+  end: string // HH:MM, later the same day
+  location?: string
 }
 
 export interface FlightOption {
@@ -71,6 +83,8 @@ export interface Activity {
   weatherDependent?: boolean
   /** Other names the user used for this place in "Must see" (set by the AI agents, e.g. a Hebrew name). */
   aliases?: string[]
+  /** The user's own interest this activity was found for (one of customInterests), if any. */
+  interest?: string
 }
 
 export interface ScheduledActivity {
@@ -102,6 +116,8 @@ export interface DailyPlan {
   transportCostUsd: number
   totalCostUsd: number
   weatherNote: string
+  /** The user's fixed events on this day; activities and meals are planned around them. */
+  fixedEvents?: FixedEvent[]
 }
 
 export interface BudgetLineItem {
