@@ -48,7 +48,9 @@ const statusSchema = {
   status: {
     type: 'string',
     enum: ['OK', 'UNKNOWN_PLACE'],
-    description: 'UNKNOWN_PLACE if a place in the request is not a real city or town you can identify; otherwise OK.',
+    description:
+      'UNKNOWN_PLACE only if the From or To place itself is not a real city or town you can identify. ' +
+      'Never use it for anything else (must-see places in another city, unusual interests, a tight budget): ignore those parts and answer OK.',
   },
   problem: { type: 'string', description: 'Only for UNKNOWN_PLACE: which place could not be identified, in one short English sentence.' },
 }
@@ -201,7 +203,8 @@ As the Flights & Hotels agent, research:
 1. The origin and destination: city, country, main international airport (IATA code) and UTC offset on these dates. The user may write in any language or give an airport code.
 2. Two to four typical flights from the origin airport to the destination airport that airlines really operate (direct where possible, otherwise with connections), with local departure time, total duration, stops and a typical one-way economy price per person.
 3. Two real hotels in each budget tier (backpacker, mid-range, luxury, ultra luxury), with neighbourhood, stars, a typical nightly room rate for these dates and distance to the centre. Prefer central, well-located hotels.
-If either place is not a real city or town you can identify, set status to UNKNOWN_PLACE and explain in "problem".`
+If the From or To place is not a real city or town you can identify, set status to UNKNOWN_PLACE and explain in "problem" in one short sentence.
+Everything else in the request (must-see places, interests, budget) is not your concern here: answer OK.`
 }
 
 export function attractionsPrompt(p: UserPreferences): string {
@@ -210,10 +213,13 @@ export function attractionsPrompt(p: UserPreferences): string {
 As the Attractions & Routes agent, research the destination:
 1. About ${activitiesWanted(p)} real attractions and experiences, spread over 4 to 6 neighbourhoods with at least 3 in each, so a day can be spent in one area.
    Include every must-see place that exists there and set "forMustVisit" to the user's wording.
+   Leave out must-see places that are not in this destination (for example a landmark of another city): the planner
+   reports them to the user. They are never a reason for UNKNOWN_PLACE.
    Favour the interests, include no category from "avoid" (except must-see places), and suit the travelers (no nightlife for families with kids).
 2. Six real restaurants of different cuisines with a typical cost per person.
 3. Typical weather for these dates and the daily public transport cost per person.
-If the destination is not a real city or town you can identify, set status to UNKNOWN_PLACE and explain in "problem".`
+If the destination itself is not a real city or town you can identify, set status to UNKNOWN_PLACE and explain in "problem" in one short sentence.
+In every other case answer OK, even if parts of the request do not fit the destination.`
 }
 
 // ---------- validation of the model's answers ----------

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { planTrip } from '../src/lib/planner'
 import type { UserPreferences } from '../src/lib/types'
-import { AgentInputError, activitiesWanted, attractionsPrompt, parseAttractions, parseFlightsHotels, researchTrip } from './agents'
+import { ATTRACTIONS_TOOL, AgentInputError, activitiesWanted, attractionsPrompt, parseAttractions, parseFlightsHotels, researchTrip } from './agents'
 import { researchErrorMessage } from './handlers'
 import { createResearch, DEFAULT_MODEL, withSampleFallback } from './llm'
 import { TOKYO_ANSWERS, fakeLlm } from './testing'
@@ -43,6 +43,9 @@ describe('AI agents: research', () => {
     expect(prompt).toContain('To: Tokyo')
     expect(prompt).toContain('Must see: סנסו-ג׳י; Meiji')
     expect(prompt).toContain('Avoid: Shopping')
+    // must-see places from another city must not make the agents refuse the trip
+    expect(prompt).toMatch(/Leave out must-see places that are not in this destination/)
+    expect(String((ATTRACTIONS_TOOL.input_schema.properties as Record<string, { description?: string }>).status.description)).toMatch(/only if/)
   })
 
   it('plans a full trip over the researched world, matching must-see places by the user’s wording', async () => {
