@@ -10,8 +10,8 @@ export const PRESETS: { label: string; note: string; prefs: () => UserPreference
     label: 'Couple in Barcelona',
     note: 'Comfortable budget, Gaudí on the list',
     prefs: () => ({
-      originCode: 'TLV',
-      destinationCode: 'BCN',
+      originCode: 'Tel Aviv',
+      destinationCode: 'Barcelona',
       departureDate: startDate(30),
       returnDate: startDate(35),
       numTravelers: 2,
@@ -29,8 +29,8 @@ export const PRESETS: { label: string; note: string; prefs: () => UserPreference
     label: 'Family in Rome',
     note: 'Four people, no nightlife, relaxed pace',
     prefs: () => ({
-      originCode: 'LHR',
-      destinationCode: 'FCO',
+      originCode: 'London',
+      destinationCode: 'Rome',
       departureDate: startDate(45),
       returnDate: startDate(50),
       numTravelers: 4,
@@ -48,8 +48,8 @@ export const PRESETS: { label: string; note: string; prefs: () => UserPreference
     label: 'Luxury on a tight budget',
     note: 'Paris in style, budget too small: watch the replanning',
     prefs: () => ({
-      originCode: 'TLV',
-      destinationCode: 'CDG',
+      originCode: 'Tel Aviv',
+      destinationCode: 'Paris',
       departureDate: startDate(20),
       returnDate: startDate(24),
       numTravelers: 2,

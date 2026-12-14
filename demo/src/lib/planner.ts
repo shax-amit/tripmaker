@@ -1,8 +1,12 @@
-// Simulated multi-agent pipeline. No AI, no server: every "agent" here is a plain function
-// that follows the rules written in PRD.md §4 and Architecture.md §3–4, over static mock data.
+// The planning pipeline: flight ranking, hotel choice, daily routes, budget audit and replanning,
+// following the rules in PRD.md §4 and Architecture.md §3–4. It is plain, deterministic code.
+// What it plans over (flights, hotels, attractions) comes either from the static sample data
+// (browser demo) or from the AI agents on the server (server/agents.ts), as a TripWorld.
 
-import { CLASS_MULTIPLIER, DESTINATIONS, ORIGINS, ORIGIN_UTC_OFFSET, STYLE_ORDER } from './data'
+import { CLASS_MULTIPLIER, STYLE_ORDER } from './data'
 import type { Destination } from './data'
+import { listOr, sampleWorld, SAMPLE_DESTINATIONS, SAMPLE_ORIGINS } from './places'
+import type { Place, TripWorld } from './places'
 import { calculateBudgetVariance } from './budget'
 import { addDays, daysBetween, labelCategory } from './validation'
 import type {
@@ -70,12 +74,13 @@ export function returnFlightNumber(outbound: string): string {
 
 export function searchFlights(
   dest: Destination,
-  originCode: string,
+  origin: Place,
   travelers: number,
   flightClass: keyof typeof CLASS_MULTIPLIER,
 ): { outbound: FlightOption[]; inbound: FlightOption[] } {
+  const originCode = origin.code
   const seeds = dest.flights[originCode] ?? []
-  const shift = dest.utcOffsetHours - (ORIGIN_UTC_OFFSET[originCode] ?? 0)
+  const shift = dest.utcOffsetHours - origin.utcOffsetHours
   const mult = CLASS_MULTIPLIER[flightClass]
   const build = (leg: 'out' | 'in'): FlightOption[] =>
     seeds.map((s, i) => {
@@ -208,7 +213,10 @@ export function planRoutes(
   const mustVisitNames = new Set<string>()
   const unscheduledMustVisit: string[] = []
   for (const wanted of prefs.mustVisit) {
-    const hit = dest.activities.find((a) => a.name.toLowerCase().includes(wanted.toLowerCase().trim()))
+    const w = wanted.toLowerCase().trim()
+    const hit =
+      dest.activities.find((a) => a.name.toLowerCase().includes(w)) ??
+      dest.activities.find((a) => (a.aliases ?? []).some((x) => x.toLowerCase().trim() === w))
     if (hit) mustVisitNames.add(hit.name)
     else {
       unscheduledMustVisit.push(wanted)
@@ -352,8 +360,14 @@ export function planRoutes(
 }
 
 // ---------- orchestrator ----------
-export function lookupDestination(code: string): Destination | undefined {
-  return DESTINATIONS.find((d) => d.code === code)
+/** The sample world for a trip, or an error that explains which cities the browser demo knows. */
+export function resolveSampleWorld(prefs: UserPreferences): TripWorld {
+  const world = sampleWorld(prefs.originCode, prefs.destinationCode)
+  if (world) return world
+  throw new Error(
+    `The demo without sign-in only has sample data for trips from ${listOr(SAMPLE_ORIGINS)} to ${listOr(SAMPLE_DESTINATIONS)}. ` +
+      'Sign in to plan a trip to any city with the AI agents.',
+  )
 }
 
 function costsOf(prefs: UserPreferences, outbound: FlightOption, inbound: FlightOption, hotel: HotelOption, days: DailyPlan[], replanCycle: number) {
@@ -373,20 +387,27 @@ function costsOf(prefs: UserPreferences, outbound: FlightOption, inbound: Flight
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
 
-export function planTrip(prefs: UserPreferences): FinalTripPlan {
-  const dest = lookupDestination(prefs.destinationCode)
-  if (!dest) throw new Error(`Unknown destination ${prefs.destinationCode}`)
-  const origin = ORIGINS.find((o) => o.code === prefs.originCode)
-  if (!origin) throw new Error(`Unknown origin ${prefs.originCode}`)
+/**
+ * Plans a trip. Without a world it uses the sample data (and throws for cities it does not know).
+ * `priorEvents` are agent messages from the research step, shown before the planner's own.
+ */
+export function planTrip(
+  prefs: UserPreferences,
+  world: TripWorld = resolveSampleWorld(prefs),
+  opts: { dataSource?: 'ai' | 'sample'; priorEvents?: AgentEvent[] } = {},
+): FinalTripPlan {
+  const { origin, dest } = world
+  if (!dest.flights[origin.code]?.length) throw new Error(`No flights found from ${origin.city} to ${dest.city}.`)
+  if (STYLE_ORDER.some((s) => dest.hotels[s].length === 0)) throw new Error(`No hotels found in ${dest.city}.`)
 
-  const events: AgentEvent[] = []
+  const events: AgentEvent[] = [...(opts.priorEvents ?? [])]
   const log = (agent: AgentName, message: string, tone: AgentEvent['tone'] = 'info') => events.push({ agent, message, tone })
   const nights = daysBetween(prefs.departureDate, prefs.returnDate)
 
   log('Orchestrator', `Validated request: ${origin.city} → ${dest.city}, ${nights} nights, ${prefs.numTravelers} traveler(s), budget ${usd(prefs.budgetCeilingUsd)}.`)
   log('Orchestrator', 'Sent task packet to Flights & Hotels.')
 
-  const { outbound: outOpts, inbound: inOpts } = searchFlights(dest, prefs.originCode, prefs.numTravelers, prefs.flightClass)
+  const { outbound: outOpts, inbound: inOpts } = searchFlights(dest, origin, prefs.numTravelers, prefs.flightClass)
   let outbound = outOpts[0]
   let inbound = inOpts[0]
   log('Flights & Hotels', `Ranked ${outOpts.length} outbound and ${inOpts.length} return flights by price, duration and stops.`)
@@ -490,6 +511,7 @@ export function planTrip(prefs: UserPreferences): FinalTripPlan {
     qualityFlags,
     events,
     replanCycles: cycle,
+    dataSource: opts.dataSource ?? 'sample',
   }
 }
 

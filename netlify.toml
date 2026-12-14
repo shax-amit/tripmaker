@@ -7,3 +7,11 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Local development: `npx netlify-cli dev` from the repo root runs Vite (in demo/; the dev command
+# runs from the repo root, so --prefix points npm at demo/package.json)
+# and serves the site and /api/* functions together on http://localhost:8888
+[dev]
+  command = "npm run dev --prefix demo"
+  targetPort = 5173
+  framework = "#custom"

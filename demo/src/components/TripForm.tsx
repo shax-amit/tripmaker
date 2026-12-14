@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { DESTINATIONS, ORIGINS } from '../lib/data'
+import { MAX_PLACE_LENGTH } from '../lib/places'
 import type { ActivityCategory, BudgetStyle, FlightClass, PacePreference, TravelerProfile, UserPreferences } from '../lib/types'
 import { labelCategory, validatePreferences } from '../lib/validation'
 import type { FieldErrors } from '../lib/validation'
@@ -78,24 +78,28 @@ export function TripForm({ value, onChange, onSubmit, busy }: Props) {
       <div className="row-2">
         <label className="field">
           <span>From</span>
-          <select value={value.originCode} onChange={(e) => set('originCode', e.target.value)} {...described('originCode')}>
-            {ORIGINS.map((o) => (
-              <option key={o.code} value={o.code}>
-                {o.city} ({o.code})
-              </option>
-            ))}
-          </select>
+          <input
+            type="text"
+            value={value.originCode}
+            placeholder="e.g. Tel Aviv"
+            maxLength={MAX_PLACE_LENGTH}
+            autoComplete="off"
+            onChange={(e) => set('originCode', e.target.value)}
+            {...described('originCode')}
+          />
           {err('originCode')}
         </label>
         <label className="field">
           <span>To</span>
-          <select value={value.destinationCode} onChange={(e) => set('destinationCode', e.target.value)} {...described('destinationCode')}>
-            {DESTINATIONS.map((d) => (
-              <option key={d.code} value={d.code}>
-                {d.city}
-              </option>
-            ))}
-          </select>
+          <input
+            type="text"
+            value={value.destinationCode}
+            placeholder="e.g. Tokyo"
+            maxLength={MAX_PLACE_LENGTH}
+            autoComplete="off"
+            onChange={(e) => set('destinationCode', e.target.value)}
+            {...described('destinationCode')}
+          />
           {err('destinationCode')}
         </label>
       </div>

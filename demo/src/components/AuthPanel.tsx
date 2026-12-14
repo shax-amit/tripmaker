@@ -6,14 +6,17 @@ import type { SessionUser } from '../lib/auth'
 interface Props {
   user: SessionUser | null
   ready: boolean
+  /** Local test accounts (localhost), not Netlify Identity. */
+  local?: boolean
   onSignIn: (email: string, password: string) => Promise<void>
   onSignUp: (email: string, password: string) => Promise<boolean>
   onSignOut: () => Promise<void>
 }
 
-export function AuthPanel({ user, ready, onSignIn, onSignUp, onSignOut }: Props) {
-  const [open, setOpen] = useState(false)
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+type Mode = 'signin' | 'signup'
+
+export function AuthPanel({ user, ready, local = false, onSignIn, onSignUp, onSignOut }: Props) {
+  const [mode, setMode] = useState<Mode | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -24,12 +27,19 @@ export function AuthPanel({ user, ready, onSignIn, onSignUp, onSignOut }: Props)
   if (user) {
     return (
       <div className="auth">
-        <span className="auth-email">{user.email ?? 'Signed in'}</span>
+        <span className="auth-email">
+          Signed in as <strong>{user.email ?? 'you'}</strong>
+        </span>
         <button type="button" className="link" onClick={() => void onSignOut()}>
           Sign out
         </button>
       </div>
     )
+  }
+
+  const open = (m: Mode) => {
+    setMode(m)
+    setMessage(null)
   }
 
   const submit = async (e: FormEvent) => {
@@ -39,68 +49,85 @@ export function AuthPanel({ user, ready, onSignIn, onSignUp, onSignOut }: Props)
     try {
       if (mode === 'signin') {
         await onSignIn(email.trim(), password)
-        setOpen(false)
+        setMode(null)
       } else {
         const active = await onSignUp(email.trim(), password)
-        if (active) setOpen(false)
-        else setMessage({ tone: 'ok', text: `Almost there. Open the link we sent to ${email.trim()} to confirm your account.` })
+        if (active) setMode(null)
+        else setMessage({ tone: 'ok', text: `Almost there. Open the link we sent to ${email.trim()} to confirm your account, then sign in.` })
       }
     } catch (err) {
-      setMessage({ tone: 'error', text: authErrorMessage(err) })
+      setMessage({ tone: 'error', text: authErrorMessage(err, mode ?? 'signin') })
     } finally {
       setBusy(false)
     }
   }
 
+  if (mode === null) {
+    return (
+      <div className="auth">
+        <button type="button" className="auth-open" onClick={() => open('signin')}>
+          Sign in
+        </button>
+        <button type="button" className="auth-open auth-open-primary" onClick={() => open('signup')}>
+          Create account
+        </button>
+      </div>
+    )
+  }
+
+  const signup = mode === 'signup'
   return (
     <div className="auth">
-      {!open && (
-        <button type="button" className="auth-open" onClick={() => setOpen(true)}>
-          Sign in to save trips
+      <form className="auth-card" onSubmit={submit} aria-labelledby="auth-title">
+        <h2 id="auth-title" className="auth-title">
+          {signup ? 'Create your account' : 'Sign in'}
+        </h2>
+        <p className="auth-sub">Save your trips and plan any city with the AI agents.</p>
+        {local && (
+          <p className="auth-local">
+            Local test mode: on this computer, accounts are kept only in this browser. The live site uses real accounts.
+          </p>
+        )}
+        <label className="field">
+          <span>Email</span>
+          <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Password</span>
+          <input
+            type="password"
+            autoComplete={signup ? 'new-password' : 'current-password'}
+            required
+            minLength={8}
+            aria-describedby={signup ? 'password-hint' : undefined}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {signup && (
+          <small id="password-hint" className="auth-hint">
+            At least 8 characters.
+          </small>
+        )}
+        {message && (
+          <p className={`notice notice-${message.tone === 'error' ? 'error' : 'ok'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
+            {message.text}
+          </p>
+        )}
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}
         </button>
-      )}
-      {open && (
-        <form className="auth-form" onSubmit={submit} aria-label={mode === 'signin' ? 'Sign in' : 'Create account'}>
-          <label className="field">
-            <span>Email</span>
-            <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          <div className="auth-actions">
-            <button type="submit" className="primary small" disabled={busy}>
-              {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}
-            </button>
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                setMode(mode === 'signin' ? 'signup' : 'signin')
-                setMessage(null)
-              }}
-            >
-              {mode === 'signin' ? 'New here? Create an account' : 'Have an account? Sign in'}
-            </button>
-            <button type="button" className="link muted-link" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-          </div>
-          {message && (
-            <p className={`notice notice-${message.tone === 'error' ? 'error' : 'ok'}`} role={message.tone === 'error' ? 'alert' : 'status'}>
-              {message.text}
-            </p>
-          )}
-        </form>
-      )}
+        <p className="auth-switch">
+          {signup ? 'Already have an account?' : 'No account yet?'}{' '}
+          <button type="button" className="link" onClick={() => open(signup ? 'signin' : 'signup')}>
+            {signup ? 'Sign in instead' : 'Create one'}
+          </button>
+          <span aria-hidden="true"> · </span>
+          <button type="button" className="link muted-link" onClick={() => setMode(null)}>
+            Cancel
+          </button>
+        </p>
+      </form>
     </div>
   )
 }

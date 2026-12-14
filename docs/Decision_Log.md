@@ -391,6 +391,39 @@ Option A. The backend is written in TypeScript inside `demo/`:
 - Architecture.md and the Roadmap must be updated to reflect the TypeScript runtime.
 - Preview deploys get database branches that may contain copied user data; preview links should not be shared publicly.
 
+## ADR-007: AI research agents with Claude through Netlify AI Gateway; free-text cities
+
+**Status:** Accepted
+**Date:** 2026-12-14
+**Implements:** the "next step" of ADR-006.
+
+### Context
+
+The form only offered three origins and three destinations, because the planner worked over static sample data. Users must be able to type any city. Netlify AI Gateway gives Netlify Functions access to Claude (and OpenAI/Gemini) with no API key stored in the project: it sets `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL`, and usage is billed to the Netlify account's credits. There are still no live flight or hotel APIs (ADR-005 is superseded).
+
+### Decision
+
+- "From" and "To" are free-text fields (any city, any language, or an airport code; up to 80 characters).
+- In the Background Function, two LLM agents run in parallel with `@anthropic-ai/sdk` (default model `claude-haiku-5-5` to save credits on the Free plan, overridable with `TRIPMAKER_AI_MODEL`):
+  - **Flights & Hotels:** airports, time zones, 2–4 typical flights and two hotels per budget tier.
+  - **Attractions & Routes:** attractions grouped by neighbourhood (including the user's must-see places), restaurants, typical weather and local transport cost.
+- Each agent must answer through a forced tool call with a JSON schema. `server/agents.ts` validates and cleans every answer (drops invalid items, clamps numbers, fills empty hotel tiers) and turns them into the same `Destination` shape as the sample data.
+- The existing deterministic planner then ranks flights, picks the hotel, builds the daily routes and runs the Budget agent's audit and replanning. All money arithmetic stays in code (ADR-003).
+- Signed out, the browser demo still plans the sample cities only, and asks the user to sign in for any other city. AI runs only for signed-in users, which protects the AI credits.
+
+### Rationale
+
+1. The model does what it is good at (knowing places, hotels, airlines and typical prices); code does what must be exact (time, money, constraints).
+2. Forced tool calls plus validation give a typed, checked result instead of free text.
+3. The UI, database schema and API did not change: the plan has the same shape, with `dataSource: 'ai'`.
+
+### Trade-offs Accepted
+
+- Flights, hotels and prices are AI estimates, not live fares or availability. The UI says so on every AI plan.
+- AI Gateway only works after the site has had a production deploy, and uses Netlify credits.
+- Netlify Identity does not run locally, so `localhost` uses local test accounts. On the Free plan AI Gateway refuses calls from a developer's computer, so the AI path is tested with unit tests (a fake model) and on deployed sites.
+- The Free plan has 300 credits a month as a hard limit; at Haiku 5.5 rates a trip costs well under one credit.
+
 ---
 
 ## Decision Log Summary
@@ -403,6 +436,7 @@ Option A. The backend is written in TypeScript inside `demo/`:
 | ADR-004 | Use Pydantic v2 for all inter-agent communication | Accepted | 2026-10-14 |
 | ADR-005 | Use Amadeus as primary flight/hotel API with SerpAPI fallback | Superseded by PRD R-01 (Amadeus Self-Service shut down 2026-07-17) | 2026-10-14 |
 | ADR-006 | Backend on Netlify in TypeScript (Functions, Database, Blobs, Identity) | Accepted | 2026-11-30 |
+| ADR-007 | AI research agents (Claude via Netlify AI Gateway); free-text cities | Accepted | 2026-12-14 |
 
 ---
 

@@ -18,11 +18,11 @@
 ```
 Browser ──► Netlify Functions (/api/*) ──► Netlify Database (trips)
    │              │                    └─► Netlify Blobs (trip photos)
-   │              └─► Background Function: runs the planning agents
+   │              └─► Background Function: AI agents (Claude via Netlify AI Gateway) + planner
    └─► Netlify Identity (sign up / sign in)
 ```
 
-Why the backend is TypeScript and not Python: [ADR-006](docs/Decision_Log.md).
+Why the backend is TypeScript and not Python: [ADR-006](docs/Decision_Log.md). How the AI agents work: [ADR-007](docs/Decision_Log.md).
 
 ## Development workflow
 
@@ -37,7 +37,8 @@ Why the backend is TypeScript and not Python: [ADR-006](docs/Decision_Log.md).
 ```bash
 cd demo
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5173 (front end only)
+cd .. && npx netlify-cli dev   # front end + functions together on http://localhost:8888
 npm test           # Vitest
 npm run coverage
 ```
@@ -55,4 +56,5 @@ pytest --cov       # coverage threshold 85%
 | PRD, architecture, ADRs, diagrams | ✅ |
 | Client demo on Netlify, continuous deployment from GitHub | ✅ |
 | Backend: accounts, saved trips, photos, server-side planning | ✅ |
-| LLM-backed agents and live travel APIs | ⬜ next |
+| AI agents for any city (Claude via Netlify AI Gateway), free-text From/To | ✅ |
+| Live flight and hotel APIs (real fares and availability) | ⬜ next |

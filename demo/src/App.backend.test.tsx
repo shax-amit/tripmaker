@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { AgentInputError, researchTrip } from '../server/agents'
+import { fakeLlm } from '../server/testing'
 import { installFakeApi } from './test/fake-api'
 import { identityMock } from './test/identity-mock'
 
@@ -39,7 +41,7 @@ describe('App with the backend (signed in)', () => {
     const api = installFakeApi({ user: () => ALICE, planImmediately: false })
     await renderSignedIn()
     fireEvent.click(screen.getByRole('button', { name: /Family in Rome/ }))
-    expect(await screen.findByText(/The agents are planning it on the server/)).toBeInTheDocument()
+    expect(await screen.findByText(/AI agents are researching and planning it on the server/)).toBeInTheDocument()
     await waitFor(() => expect(api.repo.rows.size).toBe(1))
     await act(async () => {
       await api.runPlan([...api.repo.rows.keys()][0])
@@ -84,17 +86,32 @@ describe('App with the backend (signed in)', () => {
     expect(screen.queryByRole('img', { name: /Cover photo/ })).not.toBeInTheDocument()
   })
 
-  it('shows server validation errors and failed plans', async () => {
-    const api = installFakeApi({ user: () => ALICE })
+  it('plans a city typed by hand with the AI agents', async () => {
+    const llm = fakeLlm()
+    const api = installFakeApi({ user: () => ALICE, research: (p) => researchTrip(p, llm, 'test-model') })
     await renderSignedIn()
-    // Make the stored trip fail by corrupting it right before planning.
-    api.repo.create = (orig => async (input) => {
-      const t = await orig(input)
-      t.preferences.destinationCode = 'XXX'
-      return t
-    })(api.repo.create.bind(api.repo))
-    fireEvent.click(screen.getByRole('button', { name: /Couple in Barcelona/ }))
-    expect(await screen.findByText(/Unknown destination/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: 'תל אביב' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'Tokyo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip to the plan' }))
+    expect(await screen.findByText(/Researched by the AI agents/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Tokyo/).length).toBeGreaterThan(0)
+    expect(llm.calls.map((c) => c.tool).sort()).toEqual(['submit_attractions', 'submit_flights_and_hotels'])
+    expect(api.repo.rows.size).toBe(1)
+    expect([...api.repo.rows.values()][0].plan?.dataSource).toBe('ai')
+  })
+
+  it('shows a failed plan with the agents’ reason', async () => {
+    installFakeApi({
+      user: () => ALICE,
+      research: async () => {
+        throw new AgentInputError('“Atlantis” is not a real city.')
+      },
+    })
+    await renderSignedIn()
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'Atlantis' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    expect(await screen.findByText(/could not plan this trip: “Atlantis” is not a real city/)).toBeInTheDocument()
   })
 
   it('asks to sign in again when the session has ended', async () => {
@@ -111,44 +128,57 @@ describe('Accounts (Netlify Identity)', () => {
   it('signs in, shows the account, and signs out', async () => {
     installFakeApi({ user: () => ALICE })
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to save trips' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'alice@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong-password' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.click(within(screen.getByRole('form', { name: 'Sign in' })).getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByText('Email or password is incorrect.')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct-horse' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    fireEvent.click(within(screen.getByRole('form', { name: 'Sign in' })).getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
+    expect(screen.getByText(/Signed in as/)).toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'My trips' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByRole('button', { name: 'Sign in to save trips' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'My trips' })).not.toBeInTheDocument()
+  })
+
+  it('creates an account that is ready at once', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Create account' }))
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument()
+    expect(screen.getByText('At least 8 characters.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-enough-pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText(/Your account is ready and you are signed in/)).toBeInTheDocument()
+    expect(screen.getByText('new@example.com')).toBeInTheDocument()
   })
 
   it('creates an account that needs email confirmation', async () => {
     identityMock.setAutoconfirm(false)
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to save trips' }))
-    fireEvent.click(screen.getByRole('button', { name: /Create an account/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create account' }))
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-enough-pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText(/Open the link we sent to new@example.com/)).toBeInTheDocument()
   })
 
-  it('reports an existing account, and cancel closes the form', async () => {
+  it('reports an existing account, switches modes, and cancel closes the form', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in to save trips' }))
-    fireEvent.click(screen.getByRole('button', { name: /Create an account/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create one' }))
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'taken@example.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-enough-pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByText(/already exists/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Have an account/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in instead' }))
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByRole('button', { name: 'Sign in to save trips' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeInTheDocument()
   })
 
   it('confirms an email from the link in the URL', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bearerToken, cookieToken, platformClaims, resolveUser } from './identity'
+import { bearerToken, cookieToken, devTokenUser, isLocalDev, platformClaims, resolveUser } from './identity'
 
 const req = (headers: Record<string, string> = {}) => new Request('https://tripmaker.test/api/trips', { headers })
 
@@ -52,5 +52,35 @@ describe('resolveUser (Netlify Identity on the server)', () => {
     ;(globalThis as Record<string, unknown>).netlifyIdentityContext = { user: { sub: 'p1' } }
     expect(platformClaims()).toEqual({ sub: 'p1' })
     delete (globalThis as Record<string, unknown>).netlifyIdentityContext
+  })
+})
+
+describe('local test accounts on the server (netlify dev only)', () => {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url')
+  const devToken = `${b64({ alg: 'none', typ: 'TM-DEV' })}.${b64({ sub: 'dev-1', email: 'd@e.v' })}.local`
+  const localReq = (headers: Record<string, string>) => new Request('http://localhost:8888/api/trips', { headers })
+
+  it('accepts a local token only when dev tokens are allowed', async () => {
+    const fetch = identityApi(401)
+    expect(await resolveUser(localReq({ authorization: `Bearer ${devToken}` }), { allowDevTokens: true, fetch })).toEqual({ id: 'dev-1', email: 'd@e.v' })
+    expect(await resolveUser(localReq({ cookie: `nf_jwt=${devToken}` }), { allowDevTokens: true, fetch })).toEqual({ id: 'dev-1', email: 'd@e.v' })
+    expect(await resolveUser(localReq({ authorization: `Bearer ${devToken}` }), { fetch })).toBeNull()
+  })
+
+  it('reads tokens made by the browser (src/lib/dev-auth.ts)', async () => {
+    const { devToken: browserToken } = await import('../src/lib/dev-auth')
+    expect(devTokenUser(browserToken({ id: 'dev-9', email: 'z@z.z' }))).toEqual({ id: 'dev-9', email: 'z@z.z' })
+  })
+
+  it('rejects tokens that are not local test tokens', () => {
+    expect(devTokenUser('abc')).toBeNull()
+    expect(devTokenUser(`${b64({ typ: 'JWT' })}.${b64({ sub: 'dev-1' })}.x`)).toBeNull()
+    expect(devTokenUser(`${b64({ typ: 'TM-DEV' })}.${b64({ sub: 'real-user' })}.x`)).toBeNull()
+  })
+
+  it('allows them only under netlify dev on localhost', () => {
+    expect(isLocalDev(localReq({}), { NETLIFY_DEV: 'true' })).toBe(true)
+    expect(isLocalDev(localReq({}), {})).toBe(false)
+    expect(isLocalDev(req(), { NETLIFY_DEV: 'true' })).toBe(false)
   })
 })

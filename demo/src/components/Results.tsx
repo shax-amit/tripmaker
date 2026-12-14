@@ -50,6 +50,7 @@ export function Results({ plan }: { plan: FinalTripPlan }) {
             <span> of {usd(p.budgetCeilingUsd)}</span>
           </p>
           <p className={`status status-${status.tone}`}>{status.text}</p>
+          {plan.dataSource === 'ai' && <p className="replans">Researched by the AI agents. Flights, hotels and prices are estimates, not live fares.</p>}
           {plan.replanCycles > 0 && (
             <p className="replans">
               Replanned {plan.replanCycles} {plan.replanCycles === 1 ? 'time' : 'times'} to fit the budget

@@ -10,6 +10,7 @@ import type { Trip, TripSummary } from './lib/api'
 import { useAuth } from './lib/auth'
 import { planTrip } from './lib/planner'
 import type { FinalTripPlan, UserPreferences } from './lib/types'
+import { listOr, SAMPLE_DESTINATIONS, SAMPLE_ORIGINS } from './lib/places'
 import { PRESETS } from './presets'
 
 const STEP_MS = 420
@@ -158,10 +159,10 @@ export default function App() {
         <p className="brand">TripMaker</p>
         <p className="demo-note">
           {auth.user
-            ? 'Signed in. Your trips are planned on the server and saved to your account. Flights, hotels and prices are still sample data.'
-            : 'Demo with sample data. Signed out, the four agents are simulated in your browser and nothing is saved.'}
+            ? 'Signed in. AI agents research flights, hotels and attractions for any city, and your trips are saved to your account. Prices are AI estimates.'
+            : `Demo with sample data: trips from ${listOr(SAMPLE_ORIGINS)} to ${listOr(SAMPLE_DESTINATIONS)}, planned in your browser. Sign in to plan any city with the AI agents.`}
         </p>
-        <AuthPanel user={auth.user} ready={auth.ready} onSignIn={auth.signIn} onSignUp={auth.signUp} onSignOut={auth.signOut} />
+        <AuthPanel user={auth.user} ready={auth.ready} local={auth.local} onSignIn={auth.signIn} onSignUp={auth.signUp} onSignOut={auth.signOut} />
       </header>
 
       {auth.notice && (
@@ -194,7 +195,7 @@ export default function App() {
 
           {waiting && (
             <p className="notice notice-ok" role="status">
-              Saved your request. The agents are planning it on the server…
+              Saved your request. The AI agents are researching and planning it on the server. This can take up to a minute…
             </p>
           )}
 
@@ -231,7 +232,8 @@ export default function App() {
       <footer className="foot">
         <p>
           The backend runs on Netlify: Functions for the API and the background planner, Netlify Database for saved trips, Blobs for photos and Identity
-          for accounts. The planner still uses sample data and fixed rules; the AI agents and live travel APIs come next.
+          for accounts. Signed in, Claude (through Netlify AI Gateway) researches each trip and the planner checks the schedule and the budget. Prices are
+          estimates, not live fares.
         </p>
       </footer>
     </div>

@@ -1,7 +1,8 @@
 // Background function: plans one queued trip (up to 15 minutes, caller gets 202 at once).
-// Today it runs the deterministic planner; the LLM agents will run here later (ADR-006).
+// The AI agents research the trip (Claude via Netlify AI Gateway), then the planner builds it (ADR-007).
 import type { Config } from '@netlify/functions'
 import { runPlan } from '../../server/handlers'
+import { createResearch } from '../../server/llm'
 import { createTripRepo } from '../../server/netlify-deps'
 
 export default async (req: Request) => {
@@ -12,7 +13,7 @@ export default async (req: Request) => {
     return
   }
   if (typeof tripId !== 'string') return
-  const result = await runPlan(tripId, { repo: createTripRepo() })
+  const result = await runPlan(tripId, { repo: createTripRepo(), research: createResearch() })
   console.log(`plan-trip ${tripId}: ${result}`)
 }
 

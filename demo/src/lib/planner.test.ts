@@ -12,6 +12,7 @@ import {
   toHHMM,
   toMinutes,
 } from './planner'
+import { findOrigin } from './places'
 import type { UserPreferences } from './types'
 
 const prefs: UserPreferences = {
@@ -31,10 +32,11 @@ const prefs: UserPreferences = {
 }
 
 const bcn = DESTINATIONS.find((d) => d.code === 'BCN')!
+const from = (code: string) => findOrigin(code) ?? { code, city: code, utcOffsetHours: 0 }
 
 describe('flights (FR-002)', () => {
   it('ranks deterministically and recommends exactly one option', () => {
-    const { outbound } = searchFlights(bcn, 'TLV', 2, 'ECONOMY')
+    const { outbound } = searchFlights(bcn, from('TLV'), 2, 'ECONOMY')
     expect(outbound.filter((f) => f.isRecommended)).toHaveLength(1)
     expect(outbound[0].isRecommended).toBe(true)
     const scores = outbound.map((f) => f.compositeScore)
@@ -43,19 +45,19 @@ describe('flights (FR-002)', () => {
   })
 
   it('scales price by travelers and cabin class', () => {
-    const eco = searchFlights(bcn, 'TLV', 2, 'ECONOMY').outbound[0]
+    const eco = searchFlights(bcn, from('TLV'), 2, 'ECONOMY').outbound[0]
     expect(eco.totalPriceUsd).toBe(eco.pricePerPersonUsd * 2)
-    const biz = searchFlights(bcn, 'TLV', 2, 'BUSINESS').outbound.find((f) => f.flightNumber === eco.flightNumber)!
+    const biz = searchFlights(bcn, from('TLV'), 2, 'BUSINESS').outbound.find((f) => f.flightNumber === eco.flightNumber)!
     expect(biz.pricePerPersonUsd).toBeGreaterThan(eco.pricePerPersonUsd * 3)
   })
 
   it('returns nothing for an unknown origin', () => {
-    expect(searchFlights(bcn, 'XXX', 1, 'ECONOMY').outbound).toEqual([])
+    expect(searchFlights(bcn, from('XXX'), 1, 'ECONOMY').outbound).toEqual([])
     expect(rankFlights([])).toEqual([])
   })
 
   it('marks overnight arrivals', () => {
-    const { outbound } = searchFlights(bcn, 'JFK', 1, 'ECONOMY')
+    const { outbound } = searchFlights(bcn, from('JFK'), 1, 'ECONOMY')
     expect(outbound.find((f) => f.flightNumber === 'AA 100')!.arrivesNextDay).toBe(true)
   })
 })
@@ -147,9 +149,34 @@ describe('planTrip (orchestrator)', () => {
     }
   })
 
-  it('throws on unknown codes', () => {
-    expect(() => planTrip({ ...prefs, destinationCode: 'XXX' })).toThrow()
-    expect(() => planTrip({ ...prefs, originCode: 'XXX' })).toThrow()
+  it('throws on cities without sample data, pointing to sign-in', () => {
+    expect(() => planTrip({ ...prefs, destinationCode: 'Tokyo' })).toThrow(/Sign in/)
+    expect(() => planTrip({ ...prefs, originCode: 'Berlin' })).toThrow(/Sign in/)
+  })
+
+  it('accepts city names, codes and aliases for the sample cities', () => {
+    for (const [o, d] of [['Tel Aviv', 'Barcelona'], ['tlv', 'bcn'], ['תל אביב', 'ברצלונה'], ['  new york ', 'PARIS']]) {
+      const plan = planTrip({ ...prefs, originCode: o, destinationCode: d, mustVisit: [] })
+      expect(plan.dataSource).toBe('sample')
+      expect(plan.days.length).toBe(6)
+    }
+  })
+
+  it('plans over a world it is given and puts the research events first', () => {
+    const world = { origin: { code: 'XYZ', city: 'Testville', utcOffsetHours: 0 }, dest: { ...bcn, flights: { XYZ: bcn.flights.TLV } } }
+    const plan = planTrip({ ...prefs, originCode: 'Testville' }, world, {
+      dataSource: 'ai',
+      priorEvents: [{ agent: 'Flights & Hotels', message: 'researched', tone: 'info' }],
+    })
+    expect(plan.originName).toBe('Testville')
+    expect(plan.outbound.from).toBe('XYZ')
+    expect(plan.dataSource).toBe('ai')
+    expect(plan.events[0].message).toBe('researched')
+  })
+
+  it('refuses a world with no flights from the origin', () => {
+    const world = { origin: { code: 'XYZ', city: 'Testville', utcOffsetHours: 0 }, dest: bcn }
+    expect(() => planTrip(prefs, world)).toThrow(/No flights/)
   })
 })
 

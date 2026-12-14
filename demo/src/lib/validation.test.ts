@@ -42,9 +42,15 @@ describe('validatePreferences (FR-001)', () => {
     expect(validatePreferences({ ...valid, returnDate: '2027-04-15' }, NOW).returnDate).toMatch(/up to/)
   })
 
-  it('rejects identical origin and destination', () => {
-    const e = validatePreferences({ ...valid, destinationCode: 'TLV' }, NOW)
-    expect(e.destinationCode).toMatch(/different/)
+  it('rejects identical origin and destination, ignoring case, spaces and accents', () => {
+    expect(validatePreferences({ ...valid, destinationCode: 'TLV' }, NOW).destinationCode).toMatch(/different/)
+    expect(validatePreferences({ ...valid, originCode: 'São Paulo', destinationCode: ' sao  paulo ' }, NOW).destinationCode).toMatch(/different/)
+  })
+
+  it('accepts any city typed by hand, up to 80 characters', () => {
+    expect(validatePreferences({ ...valid, originCode: 'Haifa', destinationCode: 'טוקיו' }, NOW)).toEqual({})
+    expect(validatePreferences({ ...valid, destinationCode: 'x'.repeat(81) }, NOW).destinationCode).toMatch(/80/)
+    expect(validatePreferences({ ...valid, originCode: '   ' }, NOW).originCode).toMatch(/flying from/)
   })
 
   it('rejects missing fields, bad traveler counts and non-positive budgets', () => {
