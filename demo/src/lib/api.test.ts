@@ -4,6 +4,7 @@ import { ApiError, api, identityToken, waitForPlan } from './api'
 afterEach(() => {
   vi.unstubAllGlobals()
   document.cookie = 'nf_jwt=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+  localStorage.removeItem('gotrue.user')
 })
 
 describe('api client', () => {
@@ -15,6 +16,16 @@ describe('api client', () => {
     await api.listTrips()
     const init = (fetchMock.mock.calls[0] as unknown[])[1] as RequestInit
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer abc.def')
+  })
+
+  it('uses the saved Identity session when the cookie is blocked (site inside a frame)', () => {
+    localStorage.setItem('gotrue.user', JSON.stringify({ email: 'a@b.c', token: { access_token: 'from.storage', refresh_token: 'r' } }))
+    expect(identityToken()).toBe('from.storage')
+    document.cookie = 'nf_jwt=from.cookie; path=/'
+    expect(identityToken()).toBe('from.cookie')
+    localStorage.setItem('gotrue.user', '{not json')
+    document.cookie = 'nf_jwt=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+    expect(identityToken()).toBeNull()
   })
 
   it('sends no Authorization header when signed out', async () => {

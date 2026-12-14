@@ -37,11 +37,24 @@ export class ApiError extends Error {
   }
 }
 
-/** The Identity access token, stored by @netlify/identity in the nf_jwt cookie (kept fresh by the library). */
+/**
+ * The Identity access token. @netlify/identity keeps it in the nf_jwt cookie and in its saved session
+ * (localStorage "gotrue.user"), and refreshes both. The cookie is missing when the site runs inside
+ * another site's frame (for example the app preview in the Netlify dashboard), because browsers block
+ * cookies there; the saved session still works, so it is the fallback.
+ */
 export function identityToken(): string | null {
-  if (typeof document === 'undefined') return null
-  const match = /(?:^|;\s*)nf_jwt=([^;]+)/.exec(document.cookie)
-  return match ? decodeURIComponent(match[1]) : null
+  if (typeof document !== 'undefined') {
+    const match = /(?:^|;\s*)nf_jwt=([^;]+)/.exec(document.cookie)
+    if (match) return decodeURIComponent(match[1])
+  }
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem('gotrue.user') ?? 'null') as { token?: { access_token?: unknown } } | null
+    const token = saved?.token?.access_token
+    return typeof token === 'string' && token ? token : null
+  } catch {
+    return null
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
