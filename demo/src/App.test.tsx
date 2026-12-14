@@ -48,12 +48,25 @@ describe('App (client-side demo)', () => {
   it('validates the form before planning (FR-001)', () => {
     render(<App />)
     fireEvent.change(screen.getByLabelText('Budget (USD, total)'), { target: { value: '0' } })
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'BCN' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'Barcelona' } })
     fireEvent.change(screen.getByLabelText('Depart'), { target: { value: '2000-01-01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
     expect(screen.getByText('Budget must be more than $0.')).toBeInTheDocument()
     expect(screen.getByText(/at least 3 days from today/)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Agents at work' })).not.toBeInTheDocument()
+  })
+
+  it('lets you type any city; signed out, cities without sample data ask you to sign in', () => {
+    render(<App />)
+    expect(screen.getByLabelText('From')).toHaveAttribute('type', 'text')
+    expect(screen.getByLabelText('To')).toHaveAttribute('type', 'text')
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'Tokyo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/Sign in to plan a trip to any city with the AI agents/)
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'פריז' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Plan my trip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to the plan' }))
+    expect(screen.getByRole('heading', { name: 'Flights' })).toBeInTheDocument()
   })
 
   it('plans from the form after fixing input, honouring chips and must-see text', () => {

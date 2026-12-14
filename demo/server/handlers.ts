@@ -3,6 +3,8 @@
 
 import { planTrip } from '../src/lib/planner'
 import { parsePreferences, tripTitle } from './preferences'
+import { AgentInputError } from './agents'
+import type { Research } from './agents'
 import type { Deps, TripDto, TripRecord, TripSummaryDto } from './types'
 
 export const MAX_PHOTO_BYTES = 4 * 1024 * 1024 // Netlify buffers ~4.5 MB of binary per request
@@ -134,21 +136,65 @@ export async function handlePhoto(req: Request, id: string, deps: Deps): Promise
 }
 
 /**
- * Runs the planner for one queued trip. Called by the background function.
- * Today the "agents" are the deterministic planner; the LLM agents will plug in here (ADR-006).
+ * Plans one queued trip. Called by the background function.
+ * The AI agents research the trip (deps.research), then the deterministic planner builds the plan (ADR-007).
  */
-export async function runPlan(tripId: string, deps: Pick<Deps, 'repo'>): Promise<'done' | 'failed' | 'skipped'> {
+export async function runPlan(tripId: string, deps: Pick<Deps, 'repo' | 'research'>): Promise<'done' | 'failed' | 'skipped'> {
   if (!UUID.test(tripId)) return 'skipped'
   const claimed = await deps.repo.markPlanning(tripId)
   if (!claimed) return 'skipped' // unknown id, or already planned (e.g. a retried background call)
   const trip = await deps.repo.getForPlanning(tripId)
   if (!trip) return 'skipped'
+  let research: Research | null = null
   try {
-    const plan = planTrip(trip.preferences)
+    research = deps.research ? await deps.research(trip.preferences) : null
+  } catch (e) {
+    console.error('research failed', e)
+    await deps.repo.fail(tripId, researchErrorMessage(e))
+    return 'failed'
+  }
+  try {
+    const plan = research
+      ? planTrip(trip.preferences, research.world, { dataSource: 'ai', priorEvents: research.events })
+      : planTrip(trip.preferences)
     await deps.repo.complete(tripId, plan)
     return 'done'
   } catch (e) {
     await deps.repo.fail(tripId, e instanceof Error ? e.message : 'Planning failed.')
     return 'failed'
   }
+}
+
+/** What the user sees when the AI research step fails. Model and network errors are not shown verbatim. */
+export function researchErrorMessage(e: unknown): string {
+  if (e instanceof AgentInputError) return `The AI agents could not plan this trip: ${e.message}`
+  const status = typeof e === 'object' && e !== null && 'status' in e ? Number((e as { status: unknown }).status) : NaN
+  if (status === 429) return 'The AI agents are busy right now (rate limit). Please try again in a minute.'
+  const code = gatewayErrorCode(e)
+  if (code === 'free_direct_disabled') {
+    return 'On the Netlify Free plan, the AI agents only run on the deployed site, not on your computer. Plan this trip on the live site or a Deploy Preview.'
+  }
+  if (code === 'mismatched_client_ip') {
+    return 'AI Gateway saw this computer under two different IP addresses. Restart with IPv4 first: $env:NODE_OPTIONS="--dns-result-order=ipv4first", then npx netlify-cli dev.'
+  }
+  const detail = providerDetail(e)
+  if (status === 401 || status === 403) {
+    return `The AI agents are not set up on this site (AI Gateway access was refused, ${status}${detail ? `: ${detail}` : ''}).`
+  }
+  if (Number.isFinite(status)) return `The AI service answered with an error (${status}${detail ? `: ${detail}` : ''}). Please try again.`
+  if (e instanceof Error && e.message.startsWith('The ')) return e.message
+  return 'The AI agents could not finish planning. Please try again.'
+}
+
+/** The provider's own short error text (for example "invalid x-api-key"), without request data. */
+function providerDetail(e: unknown): string {
+  const err = (e as { error?: { error?: { message?: unknown }; message?: unknown } } | null)?.error
+  const msg = err?.error?.message ?? err?.message
+  return typeof msg === 'string' ? msg.replace(/\s+/g, ' ').trim().slice(0, 160) : ''
+}
+
+/** Netlify AI Gateway's error code (for example "free_direct_disabled"), if the error has one. */
+export function gatewayErrorCode(e: unknown): string {
+  const code = (e as { error?: { error?: { code?: unknown } } } | null)?.error?.error?.code
+  return typeof code === 'string' ? code : ''
 }

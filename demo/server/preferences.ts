@@ -1,7 +1,7 @@
 // Parses untrusted JSON from the browser into UserPreferences.
 // Shape checks happen here; business rules (FR-001) reuse the same validatePreferences as the UI.
 
-import { DESTINATIONS, ORIGINS } from '../src/lib/data'
+import { findDestination, findOrigin, MAX_PLACE_LENGTH } from '../src/lib/places'
 import type {
   ActivityCategory,
   BudgetStyle,
@@ -23,6 +23,14 @@ export const MAX_MUST_VISIT_LENGTH = 80
 
 export type ParseResult = { ok: true; value: UserPreferences } | { ok: false; errors: Record<string, string> }
 
+/** Free-text place name: trimmed, control characters removed, spaces collapsed. */
+function placeText(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  // eslint-disable-next-line no-control-regex
+  const t = v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
+  return t.length > 0 && t.length <= MAX_PLACE_LENGTH ? t : null
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 function oneOf<T extends string>(v: unknown, allowed: readonly T[]): v is T {
@@ -38,10 +46,10 @@ export function parsePreferences(body: unknown, now: Date = new Date()): ParseRe
   if (!isObject(body)) return { ok: false, errors: { body: 'Expected a JSON object.' } }
   const errors: Record<string, string> = {}
 
-  const originCode = body.originCode
-  const destinationCode = body.destinationCode
-  if (!ORIGINS.some((o) => o.code === originCode)) errors.originCode = 'Unknown origin.'
-  if (!DESTINATIONS.some((d) => d.code === destinationCode)) errors.destinationCode = 'Unknown destination.'
+  const originCode = placeText(body.originCode)
+  const destinationCode = placeText(body.destinationCode)
+  if (!originCode) errors.originCode = `Enter where you are flying from (up to ${MAX_PLACE_LENGTH} characters).`
+  if (!destinationCode) errors.destinationCode = `Enter where you want to go (up to ${MAX_PLACE_LENGTH} characters).`
   if (typeof body.departureDate !== 'string') errors.departureDate = 'Expected YYYY-MM-DD.'
   if (typeof body.returnDate !== 'string') errors.returnDate = 'Expected YYYY-MM-DD.'
   if (typeof body.numTravelers !== 'number') errors.numTravelers = 'Expected a number.'
@@ -69,8 +77,8 @@ export function parsePreferences(body: unknown, now: Date = new Date()): ParseRe
   if (Object.keys(errors).length > 0) return { ok: false, errors }
 
   const value: UserPreferences = {
-    originCode: originCode as string,
-    destinationCode: destinationCode as string,
+    originCode: originCode!,
+    destinationCode: destinationCode!,
     departureDate: body.departureDate as string,
     returnDate: body.returnDate as string,
     numTravelers: body.numTravelers as number,
@@ -89,7 +97,7 @@ export function parsePreferences(body: unknown, now: Date = new Date()): ParseRe
 }
 
 export function tripTitle(p: UserPreferences): string {
-  const from = ORIGINS.find((o) => o.code === p.originCode)?.city ?? p.originCode
-  const to = DESTINATIONS.find((d) => d.code === p.destinationCode)?.city ?? p.destinationCode
+  const from = findOrigin(p.originCode)?.city ?? p.originCode
+  const to = findDestination(p.destinationCode)?.city ?? p.destinationCode
   return `${from} to ${to}, ${p.departureDate}`
 }

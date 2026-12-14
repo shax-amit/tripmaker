@@ -17,7 +17,9 @@ export type BudgetAuditStatus = 'OK' | 'LOW_BUFFER' | 'OVER_BUDGET'
 export type TimeSlot = 'MORNING' | 'AFTERNOON' | 'EVENING'
 
 export interface UserPreferences {
+  /** Where the trip starts, as the user typed it (city or airport code). Older trips hold an airport code. */
   originCode: string
+  /** Where the trip goes, as the user typed it (city or airport code). */
   destinationCode: string
   departureDate: string // YYYY-MM-DD
   returnDate: string // YYYY-MM-DD
@@ -67,6 +69,8 @@ export interface Activity {
   durationMinutes: number
   costPerPersonUsd: number
   weatherDependent?: boolean
+  /** Other names the user used for this place in "Must see" (set by the AI agents, e.g. a Hebrew name). */
+  aliases?: string[]
 }
 
 export interface ScheduledActivity {
@@ -162,4 +166,6 @@ export interface FinalTripPlan {
   qualityFlags: string[]
   events: AgentEvent[]
   replanCycles: number
+  /** 'ai': flights, hotels and attractions were researched by the AI agents (estimates). Missing on older plans = sample data. */
+  dataSource?: 'ai' | 'sample'
 }

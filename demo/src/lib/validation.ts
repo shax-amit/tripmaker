@@ -1,5 +1,6 @@
 // Client-side port of FR-001 (Trip Parameter Ingestion & Validation).
 
+import { MAX_PLACE_LENGTH, normalizePlace } from './places'
 import type { UserPreferences } from './types'
 
 export type FieldErrors = Partial<Record<keyof UserPreferences, string>>
@@ -35,11 +36,13 @@ export function validatePreferences(p: UserPreferences, now: Date = new Date()):
   const errors: FieldErrors = {}
   const today = todayUtc(now)
 
-  if (!p.originCode) errors.originCode = 'Choose where you are flying from.'
-  if (!p.destinationCode) errors.destinationCode = 'Choose a destination.'
-  if (p.originCode && p.originCode === p.destinationCode) {
-    errors.destinationCode = 'Destination must be different from the origin.'
-  }
+  const origin = normalizePlace(p.originCode ?? '')
+  const destination = normalizePlace(p.destinationCode ?? '')
+  if (!origin) errors.originCode = 'Enter where you are flying from.'
+  else if (p.originCode.trim().length > MAX_PLACE_LENGTH) errors.originCode = `Keep it under ${MAX_PLACE_LENGTH} characters.`
+  if (!destination) errors.destinationCode = 'Enter where you want to go.'
+  else if (p.destinationCode.trim().length > MAX_PLACE_LENGTH) errors.destinationCode = `Keep it under ${MAX_PLACE_LENGTH} characters.`
+  else if (origin && origin === destination) errors.destinationCode = 'Destination must be different from the origin.'
 
   const dep = parseDate(p.departureDate)
   const ret = parseDate(p.returnDate)

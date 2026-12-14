@@ -5,7 +5,7 @@ import { handlePhoto, handleTrips, runPlan } from '../../server/handlers'
 import { memoryPhotos, memoryRepo } from '../../server/testing'
 import type { AuthUser, Deps } from '../../server/types'
 
-export function installFakeApi(opts: { user: () => AuthUser | null; planImmediately?: boolean }) {
+export function installFakeApi(opts: { user: () => AuthUser | null; planImmediately?: boolean; research?: Deps['research'] }) {
   const repo = memoryRepo()
   const photos = memoryPhotos()
   const deps: Deps = {
@@ -13,8 +13,9 @@ export function installFakeApi(opts: { user: () => AuthUser | null; planImmediat
     repo,
     photos,
     enqueuePlan: async (id) => {
-      if (opts.planImmediately !== false) await runPlan(id, { repo })
+      if (opts.planImmediately !== false) await runPlan(id, { repo, research: opts.research })
     },
+    research: opts.research,
   }
   const calls: string[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -29,5 +30,5 @@ export function installFakeApi(opts: { user: () => AuthUser | null; planImmediat
     return new Response('Not found', { status: 404 })
   })
   vi.stubGlobal('fetch', fetchMock)
-  return { repo, photos, calls, fetchMock, runPlan: (id: string) => runPlan(id, { repo }) }
+  return { repo, photos, calls, fetchMock, runPlan: (id: string) => runPlan(id, { repo, research: opts.research }) }
 }

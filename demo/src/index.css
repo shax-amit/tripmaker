@@ -997,24 +997,48 @@ button.link {
   color: var(--paper);
 }
 
-.auth-form {
+.auth-open-primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.auth-open-primary:hover {
+  background: var(--ink-2);
+}
+
+.auth-card {
   display: grid;
-  grid-template-columns: repeat(2, minmax(180px, 1fr));
-  gap: 10px 12px;
-  align-items: end;
-  width: min(460px, 100%);
+  gap: 12px;
+  width: min(380px, 100%);
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-m);
+  box-shadow: 0 8px 24px rgb(21 35 63 / 0.08);
 }
 
-.auth-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
+.auth-title {
+  font-size: 1.25rem;
+  font-weight: 800;
 }
 
-.auth-form .notice {
-  grid-column: 1 / -1;
+.auth-sub,
+.auth-hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.auth-local {
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--saffron-soft);
+  color: var(--saffron);
+  font-size: 0.8125rem;
+}
+
+.auth-switch {
+  font-size: 0.875rem;
+  color: var(--muted);
 }
 
 button.primary.small {
@@ -1180,9 +1204,6 @@ button.link.muted-link {
     margin-top: 8px;
   }
 
-  .auth-form {
-    grid-template-columns: 1fr;
-  }
 
   .presets {
     grid-template-columns: 1fr;

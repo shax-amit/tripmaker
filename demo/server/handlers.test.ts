@@ -70,7 +70,7 @@ describe('handleTrips', () => {
   })
 
   it('rejects invalid trips with field details and saves nothing', async () => {
-    const res = await handleTrips(req('POST', { ...prefs(), budgetCeilingUsd: 0, destinationCode: 'XXX' }), undefined, deps)
+    const res = await handleTrips(req('POST', { ...prefs(), budgetCeilingUsd: 0, destinationCode: '   ' }), undefined, deps)
     expect(res.status).toBe(400)
     const body = await res.json()
     expect(Object.keys(body.details)).toEqual(expect.arrayContaining(['destinationCode']))
@@ -153,9 +153,9 @@ describe('runPlan (background planner)', () => {
 
   it('marks the trip failed when planning throws', async () => {
     const { id } = await createTrip()
-    repo.rows.get(id)!.preferences.destinationCode = 'XXX'
+    repo.rows.get(id)!.preferences.destinationCode = 'Tokyo'
     expect(await runPlan(id, deps)).toBe('failed')
-    expect(repo.rows.get(id)!.error).toMatch(/Unknown destination/)
+    expect(repo.rows.get(id)!.error).toMatch(/sample data/)
   })
 })
 
@@ -251,7 +251,15 @@ describe('parsePreferences', () => {
     expect(parsePreferences(null).ok).toBe(false)
   })
 
-  it('builds readable titles, falling back to codes', () => {
+  it('builds readable titles, falling back to the typed text', () => {
     expect(tripTitle({ ...prefs(), originCode: 'ZZZ' })).toBe(`ZZZ to Barcelona, ${future(30)}`)
+    expect(tripTitle({ ...prefs(), originCode: 'tel aviv', destinationCode: 'Tokyo' })).toBe(`Tel Aviv to Tokyo, ${future(30)}`)
+  })
+
+  it('accepts any city as free text, cleaned up, and rejects blank or very long names', () => {
+    const r = parsePreferences({ ...prefs(), originCode: '  Haifa\n', destinationCode: 'Kyoto   Japan' })
+    expect(r.ok && [r.value.originCode, r.value.destinationCode]).toEqual(['Haifa', 'Kyoto Japan'])
+    const bad = parsePreferences({ ...prefs(), originCode: ' ', destinationCode: 'x'.repeat(81) })
+    expect(!bad.ok && Object.keys(bad.errors).sort()).toEqual(['destinationCode', 'originCode'])
   })
 })

@@ -4,7 +4,7 @@
 import { getStore } from '@netlify/blobs'
 import { getDatabase } from '@netlify/database'
 import type { FinalTripPlan, UserPreferences } from '../src/lib/types'
-import { platformClaims, resolveUser } from './identity'
+import { isLocalDev, platformClaims, resolveUser } from './identity'
 import type { Deps, PhotoStore, TripRecord, TripRepo, TripStatus } from './types'
 
 interface TripRow {
@@ -175,7 +175,7 @@ export function backgroundEnqueuer(req: Request) {
 
 export function productionDeps(req: Request): Deps {
   return {
-    getUser: () => resolveUser(req, { verifiedClaims: platformClaims() }),
+    getUser: () => resolveUser(req, { verifiedClaims: platformClaims(), allowDevTokens: isLocalDev(req) }),
     repo: createTripRepo(),
     photos: createPhotoStore(),
     enqueuePlan: backgroundEnqueuer(req),

@@ -77,7 +77,7 @@ export const api = {
 }
 
 export const POLL_INTERVAL_MS = 1000
-export const POLL_TIMEOUT_MS = 60_000
+export const POLL_TIMEOUT_MS = 180_000 // the AI agents usually take 20–60 seconds
 
 /** Polls a trip until the background planner finishes. */
 export async function waitForPlan(
