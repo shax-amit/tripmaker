@@ -37,6 +37,9 @@ export function useAuth() {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  // Bumped on every auth change, so data that depends on the session reloads even when the
+  // user id stays the same (signup() emits 'login' before a session exists; login() follows).
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     if (dev) {
@@ -48,7 +51,9 @@ export function useAuth() {
     }
     let cancelled = false
     const unsubscribe = onAuthChange((_event, u) => {
-      if (!cancelled) setUser(toSession(u))
+      if (cancelled) return
+      setUser(toSession(u))
+      setVersion((v) => v + 1)
     })
     ;(async () => {
       try {
@@ -79,6 +84,7 @@ export function useAuth() {
     async (email: string, password: string) => {
       const u = dev ? await dev.signIn(email, password) : toSession(await login(email, password))
       setUser(u)
+      setVersion((v) => v + 1)
       setNotice(null)
     },
     [dev],
@@ -89,16 +95,19 @@ export function useAuth() {
     async (email: string, password: string) => {
       if (dev) {
         setUser(await dev.signUp(email, password))
+        setVersion((v) => v + 1)
         setNotice('Your account is ready and you are signed in.')
         return true
       }
       const u = await signup(email, password)
-      if (u.confirmedAt) {
-        setUser(toSession(u))
-        setNotice('Your account is ready and you are signed in.')
-        return true
-      }
-      return false
+      if (!u.confirmedAt) return false
+      // With autoconfirm on, signup() reports the user as confirmed but does not store a session
+      // (no nf_jwt cookie), so the API would answer 401. Log in to create the session.
+      const session = await login(email, password)
+      setUser(toSession(session))
+      setVersion((v) => v + 1)
+      setNotice('Your account is ready and you are signed in.')
+      return true
     },
     [dev],
   )
@@ -112,5 +121,5 @@ export function useAuth() {
     }
   }, [dev])
 
-  return { user, ready, local, notice, clearNotice: () => setNotice(null), signIn, signUp, signOut }
+  return { user, ready, local, version, notice, clearNotice: () => setNotice(null), signIn, signUp, signOut }
 }
